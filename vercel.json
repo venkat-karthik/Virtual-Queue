@@ -1,0 +1,10 @@
+{
+  "buildCommand": "cd virtual-queue-client && npm install && npm run build",
+  "outputDirectory": "virtual-queue-client/build",
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}
