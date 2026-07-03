@@ -1,666 +1,591 @@
 import React, { useState, useEffect } from "react";
-import { motion } from "framer-motion";
-import { 
-  BarChart, 
-  Bar, 
-  XAxis, 
-  YAxis, 
-  CartesianGrid, 
-  Tooltip, 
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  PieChart,
-  Pie,
-  Cell
-} from 'recharts';
+import { motion, AnimatePresence } from "framer-motion";
 import { 
   Users, 
   Clock, 
   TrendingUp, 
-  MapPin, 
-  Activity,
-  CheckCircle,
-  AlertCircle,
-  RefreshCw,
-  Settings,
-  Download
+  CheckCircle, 
+  Play, 
+  FastForward, 
+  Megaphone, 
+  RefreshCw, 
+  UserCheck, 
+  Building2
 } from "lucide-react";
-import axios from 'axios';
-import { useSocket } from '../contexts/SocketContext';
+import { 
+  AreaChart, Area, PieChart, Pie, Cell, 
+  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer 
+} from "recharts";
+import axios from "axios";
+import toast from "react-hot-toast";
+import { useSocket } from "../contexts/SocketContext";
+
+const sampleAnalytics = {
+  totalQueues: 48,
+  activeQueues: 18,
+  completedToday: 30,
+  avgWaitTime: 16,
+  peakHour: 14
+};
+
+const sampleChartData = [
+  { time: "09:00", wait: 10, count: 12 },
+  { time: "10:00", wait: 15, count: 18 },
+  { time: "11:00", wait: 25, count: 28 },
+  { time: "12:00", wait: 35, count: 35 },
+  { time: "13:00", wait: 30, count: 30 },
+  { time: "14:00", wait: 40, count: 42 },
+  { time: "15:00", wait: 20, count: 24 },
+  { time: "16:00", wait: 12, count: 15 },
+];
+
+const COLORS = ["#6366f1", "#10b981", "#f59e0b", "#ef4444"];
 
 const AdminDashboard = () => {
-  const [analytics, setAnalytics] = useState(null);
-  const [queueData, setQueueData] = useState([]);
+  const [selectedFacility, setSelectedFacility] = useState("all");
+  const [analytics, setAnalytics] = useState(sampleAnalytics);
+  const [activeQueues, setActiveQueues] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [selectedTimeRange, setSelectedTimeRange] = useState('today');
-  const { isConnected } = useSocket();
+  const [isSimulating, setIsSimulating] = useState(false);
 
-  const fetchAnalytics = async () => {
+  // Broadcast modal state
+  const [showBroadcastModal, setShowBroadcastModal] = useState(false);
+  const [broadcastForm, setBroadcastForm] = useState({
+    title: "📢 High Traffic Alert",
+    message: "We are currently experiencing peak volume. Thank you for your patience!",
+    type: "warning"
+  });
+
+  const { queueUpdates } = useSocket();
+
+  const fetchData = async () => {
     setIsLoading(true);
     try {
       const [analyticsRes, queueRes] = await Promise.all([
-        axios.get('http://localhost:5000/api/analytics'),
-        axios.get('http://localhost:5000/api/queue')
+        axios.get("http://localhost:5000/api/analytics").catch(() => null),
+        axios.get("http://localhost:5000/api/queue").catch(() => null)
       ]);
-      
-      setAnalytics(analyticsRes.data);
-      setQueueData(queueRes.data);
+
+      if (analyticsRes && analyticsRes.data) {
+        setAnalytics(analyticsRes.data);
+      }
+      if (queueRes && queueRes.data) {
+        setActiveQueues(queueRes.data);
+      }
     } catch (error) {
-      console.error('Error fetching analytics:', error);
-      // Fallback data for demo
-      setAnalytics({
-        totalQueues: 45,
-        activeQueues: 12,
-        completedToday: 33,
-        avgWaitTime: 18,
-        peakHour: 14,
-        locationStats: {
-          '1': { name: 'Downtown Medical Center', total: 15, active: 4, completed: 11 },
-          '2': { name: 'City Hall Services', total: 12, active: 3, completed: 9 },
-          '3': { name: 'Tech Support Center', total: 8, active: 2, completed: 6 },
-          '4': { name: 'Bank Branch - Main St', total: 10, active: 3, completed: 7 }
-        }
-      });
-      setQueueData([]);
+      console.log("Using sample admin data");
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchAnalytics();
-    const interval = setInterval(fetchAnalytics, 30000); // Refresh every 30 seconds
-    return () => clearInterval(interval);
+    fetchData();
   }, []);
 
-  const handleStatusUpdate = async (entryId, newStatus) => {
+  // Sync real-time updates
+  useEffect(() => {
+    fetchData();
+  }, [queueUpdates]);
+
+  const handleSimulateJoin = async () => {
+    setIsSimulating(true);
     try {
-      await axios.put(`http://localhost:5000/api/queue/${entryId}/status`, {
-        status: newStatus
+      const res = await axios.post("http://localhost:5000/api/simulate/join", {
+        locationId: selectedFacility === "all" ? undefined : selectedFacility
       });
-      fetchAnalytics(); // Refresh data
-    } catch (error) {
-      console.error('Error updating status:', error);
+      toast.success(`Simulated customer arrival: ${res.data.entry.name}`, { icon: "⚡" });
+      fetchData();
+    } catch (err) {
+      toast.error("Simulation failed. Make sure backend is running.");
+    } finally {
+      setIsSimulating(false);
     }
   };
 
-  const handleDeleteEntry = async (entryId) => {
-    if (window.confirm('Are you sure you want to remove this entry?')) {
-      try {
-        await axios.delete(`http://localhost:5000/api/queue/${entryId}`);
-        fetchAnalytics(); // Refresh data
-      } catch (error) {
-        console.error('Error deleting entry:', error);
-      }
+  const handleSimulateAdvance = async () => {
+    setIsSimulating(true);
+    try {
+      const res = await axios.post("http://localhost:5000/api/simulate/advance", {
+        locationId: selectedFacility === "all" ? undefined : selectedFacility
+      });
+      toast.success(`Advanced queue entry: ${res.data.entry.queueNumber}`, { icon: "⏩" });
+      fetchData();
+    } catch (err) {
+      toast.error("No active queue entries to advance!");
+    } finally {
+      setIsSimulating(false);
     }
   };
 
-  const exportData = () => {
-    const dataStr = JSON.stringify(analytics, null, 2);
-    const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
-    const exportFileDefaultName = `queue-analytics-${new Date().toISOString().split('T')[0]}.json`;
-    
-    const linkElement = document.createElement('a');
-    linkElement.setAttribute('href', dataUri);
-    linkElement.setAttribute('download', exportFileDefaultName);
-    linkElement.click();
+  const handleSendBroadcast = async (e) => {
+    e.preventDefault();
+    try {
+      await axios.post("http://localhost:5000/api/broadcast", broadcastForm);
+      toast.success("Broadcast sent to all connected users!");
+      setShowBroadcastModal(false);
+    } catch (err) {
+      toast.error("Failed to broadcast.");
+    }
   };
 
-  if (isLoading) {
-    return (
-      <div className="admin-container">
-        <div className="loading-state">
-          <div className="spinner large" />
-          <p>Loading dashboard...</p>
-        </div>
-      </div>
-    );
-  }
+  const handleStatusChange = async (id, newStatus) => {
+    try {
+      await axios.put(`http://localhost:5000/api/queue/${id}/status`, { status: newStatus });
+      toast.success(`Status updated to ${newStatus}`);
+      fetchData();
+    } catch (err) {
+      toast.error("Failed to update status");
+    }
+  };
 
-  const chartData = analytics?.locationStats ? 
-    Object.entries(analytics.locationStats).map(([id, stats]) => ({
-      name: stats.name.split(' ')[0], // Shortened name
-      active: stats.active,
-      completed: stats.completed,
-      total: stats.total
-    })) : [];
-
-  const pieData = [
-    { name: 'Active', value: analytics?.activeQueues || 0, color: '#f59e0b' },
-    { name: 'Completed', value: analytics?.completedToday || 0, color: '#10b981' }
-  ];
+  const filteredQueues = activeQueues.filter(q => {
+    if (selectedFacility === "all") return true;
+    return q.locationId?.toString() === selectedFacility.toString() || 
+           q.location?.includes(selectedFacility);
+  });
 
   return (
     <div className="admin-container">
-      <div className="admin-content">
-        {/* Header */}
-        <motion.div
-          initial={{ opacity: 0, y: 30 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6 }}
-          className="admin-header"
-        >
-          <div className="header-content">
-            <h1>Admin Dashboard</h1>
-            <div className="connection-status">
-              <div className={`status-indicator ${isConnected ? 'connected' : 'disconnected'}`} />
-              <span>{isConnected ? 'Real-time Connected' : 'Offline'}</span>
-            </div>
-          </div>
-          
-          <div className="header-actions">
-            <select
-              value={selectedTimeRange}
-              onChange={(e) => setSelectedTimeRange(e.target.value)}
-              className="time-range-select"
-            >
-              <option value="today">Today</option>
-              <option value="week">This Week</option>
-              <option value="month">This Month</option>
-            </select>
-            
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              className="btn-secondary"
-              onClick={fetchAnalytics}
-            >
-              <RefreshCw size={16} />
-              Refresh
-            </motion.button>
-            
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              className="btn-primary"
-              onClick={exportData}
-            >
-              <Download size={16} />
-              Export
-            </motion.button>
-          </div>
-        </motion.div>
-
-        {/* Stats Cards */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.2 }}
-          className="stats-grid"
-        >
-          <div className="stat-card">
-            <div className="stat-icon total">
-              <Users size={24} />
-            </div>
-            <div className="stat-content">
-              <div className="stat-number">{analytics?.totalQueues || 0}</div>
-              <div className="stat-label">Total Queues Today</div>
-            </div>
-          </div>
-
-          <div className="stat-card">
-            <div className="stat-icon active">
-              <Activity size={24} />
-            </div>
-            <div className="stat-content">
-              <div className="stat-number">{analytics?.activeQueues || 0}</div>
-              <div className="stat-label">Currently Active</div>
-            </div>
-          </div>
-
-          <div className="stat-card">
-            <div className="stat-icon completed">
-              <CheckCircle size={24} />
-            </div>
-            <div className="stat-content">
-              <div className="stat-number">{analytics?.completedToday || 0}</div>
-              <div className="stat-label">Completed Today</div>
-            </div>
-          </div>
-
-          <div className="stat-card">
-            <div className="stat-icon time">
-              <Clock size={24} />
-            </div>
-            <div className="stat-content">
-              <div className="stat-number">{analytics?.avgWaitTime || 0}m</div>
-              <div className="stat-label">Avg Wait Time</div>
-            </div>
-          </div>
-        </motion.div>
-
-        {/* Charts Section */}
-        <div className="charts-grid">
-          <motion.div
-            initial={{ opacity: 0, x: -30 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.6, delay: 0.4 }}
-            className="chart-card"
-          >
-            <h3>Queue Activity by Location</h3>
-            <ResponsiveContainer width="100%" height={300}>
-              <BarChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="name" />
-                <YAxis />
-                <Tooltip />
-                <Bar dataKey="active" fill="#f59e0b" name="Active" />
-                <Bar dataKey="completed" fill="#10b981" name="Completed" />
-              </BarChart>
-            </ResponsiveContainer>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, x: 30 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.6, delay: 0.5 }}
-            className="chart-card"
-          >
-            <h3>Queue Status Distribution</h3>
-            <ResponsiveContainer width="100%" height={300}>
-              <PieChart>
-                <Pie
-                  data={pieData}
-                  cx="50%"
-                  cy="50%"
-                  outerRadius={80}
-                  dataKey="value"
-                  label={({ name, value }) => `${name}: ${value}`}
-                >
-                  {pieData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
-          </motion.div>
+      {/* Top Banner & Live Simulator Controls */}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="simulator-banner"
+      >
+        <div className="sim-info">
+          <span className="live-pill"><span className="dot" /> LIVE SIMULATOR & CONTROL CENTER</span>
+          <h1>Admin Dashboard</h1>
+          <p>Monitor city-wide queues, run live customer simulations, and send system alerts.</p>
         </div>
 
-        {/* Active Queues Management */}
-        <motion.div
-          initial={{ opacity: 0, y: 30 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.6 }}
-          className="queue-management"
-        >
-          <h3>Active Queue Management</h3>
-          <div className="queue-table">
-            <div className="table-header">
-              <div>Queue #</div>
-              <div>Customer</div>
-              <div>Location</div>
-              <div>Wait Time</div>
-              <div>Status</div>
-              <div>Actions</div>
-            </div>
-            
-            {queueData.filter(entry => ['waiting', 'next'].includes(entry.status)).map((entry) => (
-              <motion.div
-                key={entry._id}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                className="table-row"
-              >
-                <div className="queue-number">{entry.queueNumber}</div>
-                <div className="customer-info">
-                  <div>{entry.name}</div>
-                  <div className="phone">{entry.phone}</div>
-                </div>
-                <div className="location">{entry.locationName}</div>
-                <div className="wait-time">{entry.estimatedWait}</div>
-                <div className={`status ${entry.status}`}>
-                  {entry.status === 'next' ? 'Up Next' : 'Waiting'}
-                </div>
-                <div className="actions">
-                  {entry.status === 'waiting' && (
-                    <button
-                      className="action-btn next"
-                      onClick={() => handleStatusUpdate(entry._id, 'next')}
-                    >
-                      Call Next
-                    </button>
-                  )}
-                  {entry.status === 'next' && (
-                    <button
-                      className="action-btn complete"
-                      onClick={() => handleStatusUpdate(entry._id, 'completed')}
-                    >
-                      Complete
-                    </button>
-                  )}
-                  <button
-                    className="action-btn remove"
-                    onClick={() => handleDeleteEntry(entry._id)}
-                  >
-                    Remove
-                  </button>
-                </div>
-              </motion.div>
-            ))}
-            
-            {queueData.filter(entry => ['waiting', 'next'].includes(entry.status)).length === 0 && (
-              <div className="empty-queue">
-                <AlertCircle size={48} />
-                <p>No active queues at the moment</p>
-              </div>
-            )}
-          </div>
-        </motion.div>
+        <div className="sim-buttons">
+          <button 
+            onClick={handleSimulateJoin} 
+            disabled={isSimulating}
+            className="sim-btn arrival"
+          >
+            <Play size={16} /> Simulate Customer Check-In
+          </button>
+
+          <button 
+            onClick={handleSimulateAdvance} 
+            disabled={isSimulating}
+            className="sim-btn advance"
+          >
+            <FastForward size={16} /> Call Next Customer
+          </button>
+
+          <button 
+            onClick={() => setShowBroadcastModal(true)} 
+            className="sim-btn broadcast"
+          >
+            <Megaphone size={16} /> Broadcast Alert
+          </button>
+        </div>
+      </motion.div>
+
+      {/* Facility Filter Bar */}
+      <div className="filter-bar">
+        <div className="facility-selector">
+          <Building2 size={18} className="fac-icon" />
+          <select 
+            value={selectedFacility} 
+            onChange={(e) => setSelectedFacility(e.target.value)}
+          >
+            <option value="all">All Facilities Overview</option>
+            <option value="1">Downtown Medical Center</option>
+            <option value="2">City Hall Services</option>
+            <option value="3">Tech Support Center</option>
+            <option value="4">Bank Branch - Main St</option>
+            <option value="5">DMV Office</option>
+          </select>
+        </div>
+
+        <button onClick={fetchData} className="refresh-btn">
+          <RefreshCw size={16} className={isLoading ? "spin" : ""} /> Refresh Data
+        </button>
       </div>
+
+      {/* Analytics KPI Cards Grid */}
+      <div className="kpi-grid">
+        <div className="kpi-card">
+          <div className="icon-wrapper primary"><Users size={24} /></div>
+          <div>
+            <span className="kpi-label">Active Waiting</span>
+            <h2>{analytics.activeQueues || filteredQueues.length}</h2>
+          </div>
+        </div>
+
+        <div className="kpi-card">
+          <div className="icon-wrapper green"><CheckCircle size={24} /></div>
+          <div>
+            <span className="kpi-label">Served Today</span>
+            <h2>{analytics.completedToday || 32}</h2>
+          </div>
+        </div>
+
+        <div className="kpi-card">
+          <div className="icon-wrapper amber"><Clock size={24} /></div>
+          <div>
+            <span className="kpi-label">Avg Processing Time</span>
+            <h2>{analytics.avgWaitTime || 15}m</h2>
+          </div>
+        </div>
+
+        <div className="kpi-card">
+          <div className="icon-wrapper purple"><TrendingUp size={24} /></div>
+          <div>
+            <span className="kpi-label">Peak Traffic Hour</span>
+            <h2>{analytics.peakHour || 14}:00</h2>
+          </div>
+        </div>
+      </div>
+
+      {/* Charts Section */}
+      <div className="charts-row">
+        <div className="chart-card">
+          <h3>Hourly Queue Volume & Avg Wait</h3>
+          <ResponsiveContainer width="100%" height={280}>
+            <AreaChart data={sampleChartData}>
+              <defs>
+                <linearGradient id="colorCount" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#6366f1" stopOpacity={0.8}/>
+                  <stop offset="95%" stopColor="#6366f1" stopOpacity={0}/>
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+              <XAxis dataKey="time" />
+              <YAxis />
+              <Tooltip />
+              <Area type="monotone" dataKey="count" stroke="#6366f1" fillOpacity={1} fill="url(#colorCount)" name="Customer Count" />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+
+        <div className="chart-card">
+          <h3>Status Breakdown</h3>
+          <ResponsiveContainer width="100%" height={280}>
+            <PieChart>
+              <Pie
+                data={[
+                  { name: "Waiting", value: filteredQueues.filter(q => q.status === "waiting").length || 12 },
+                  { name: "Up Next", value: filteredQueues.filter(q => q.status === "next").length || 4 },
+                  { name: "Completed", value: analytics.completedToday || 24 }
+                ]}
+                cx="50%"
+                cy="50%"
+                innerRadius={60}
+                outerRadius={90}
+                paddingAngle={5}
+                dataKey="value"
+              >
+                {COLORS.map((color, index) => (
+                  <Cell key={`cell-${index}`} fill={color} />
+                ))}
+              </Pie>
+              <Tooltip />
+            </PieChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
+      {/* Active Queues Table */}
+      <div className="table-card">
+        <h3>Live Management Table ({filteredQueues.length})</h3>
+        <div className="table-responsive">
+          <table>
+            <thead>
+              <tr>
+                <th>Queue #</th>
+                <th>Customer</th>
+                <th>Facility</th>
+                <th>Service</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredQueues.length === 0 ? (
+                <tr>
+                  <td colSpan="6" className="empty-cell">No active queue entries for this view. Click 'Simulate Check-In' above!</td>
+                </tr>
+              ) : (
+                filteredQueues.map((item) => (
+                  <tr key={item.id || item._id}>
+                    <td><strong className="q-tag">{item.queueNumber}</strong></td>
+                    <td>{item.name}</td>
+                    <td>{item.locationName || item.location}</td>
+                    <td><span className="srv-pill">{item.serviceType || "General"}</span></td>
+                    <td>
+                      <span className={`status-pill ${item.status}`}>
+                        {item.status.toUpperCase()}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="action-btns">
+                        {item.status === "waiting" && (
+                          <button 
+                            onClick={() => handleStatusChange(item._id || item.id, "next")}
+                            className="tbl-btn next"
+                            title="Call Next"
+                          >
+                            <UserCheck size={14} /> Call Next
+                          </button>
+                        )}
+                        {item.status === "next" && (
+                          <button 
+                            onClick={() => handleStatusChange(item._id || item.id, "completed")}
+                            className="tbl-btn complete"
+                            title="Complete Service"
+                          >
+                            <CheckCircle size={14} /> Complete
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Broadcast Modal */}
+      <AnimatePresence>
+        {showBroadcastModal && (
+          <div className="modal-backdrop" onClick={() => setShowBroadcastModal(false)}>
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="modal-box"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2><Megaphone size={22} color="#6366f1" /> Broadcast Announcement</h2>
+              <p>Send an instant notification toast to all connected users and kiosks across the network.</p>
+
+              <form onSubmit={handleSendBroadcast} className="broadcast-form">
+                <div className="form-group">
+                  <label>Preset Alert Type</label>
+                  <select
+                    value={broadcastForm.type}
+                    onChange={(e) => setBroadcastForm({ ...broadcastForm, type: e.target.value })}
+                  >
+                    <option value="info">Info (Blue)</option>
+                    <option value="warning">Warning / Peak Volume (Yellow)</option>
+                    <option value="success">Flow Restored / Fast Track (Green)</option>
+                  </select>
+                </div>
+
+                <div className="form-group">
+                  <label>Title</label>
+                  <input
+                    type="text"
+                    value={broadcastForm.title}
+                    onChange={(e) => setBroadcastForm({ ...broadcastForm, title: e.target.value })}
+                    required
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label>Message</label>
+                  <textarea
+                    rows="3"
+                    value={broadcastForm.message}
+                    onChange={(e) => setBroadcastForm({ ...broadcastForm, message: e.target.value })}
+                    required
+                  />
+                </div>
+
+                <div className="modal-actions">
+                  <button type="button" onClick={() => setShowBroadcastModal(false)} className="btn-cancel">Cancel</button>
+                  <button type="submit" className="btn-send"><Megaphone size={14} /> Send Broadcast</button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       <style jsx>{`
         .admin-container {
-          min-height: calc(100vh - 80px);
-          background: linear-gradient(135deg, #8b5a3c 0%, #059669 50%, #0ea5e9 100%);
-          padding: 40px 20px;
-        }
-
-        .admin-content {
-          max-width: 1400px;
+          padding: 100px 24px 60px;
+          max-width: 1350px;
           margin: 0 auto;
-        }
-
-        .loading-state {
           display: flex;
           flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          height: 400px;
-          color: white;
+          gap: 24px;
         }
 
-        .admin-header {
-          background: rgba(255, 255, 255, 0.95);
-          backdrop-filter: blur(20px);
-          border-radius: 20px;
+        .simulator-banner {
+          background: linear-gradient(135deg, #1e293b, #0f172a);
+          border-radius: 28px;
           padding: 32px;
-          margin-bottom: 32px;
+          color: white;
           display: flex;
           justify-content: space-between;
           align-items: center;
-          box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+          flex-wrap: wrap;
+          gap: 24px;
+          box-shadow: 0 20px 50px rgba(0,0,0,0.2);
         }
 
-        .header-content h1 {
-          font-size: 32px;
+        .live-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          background: rgba(16, 185, 129, 0.2);
+          color: #34d399;
+          padding: 6px 14px;
+          border-radius: 20px;
+          font-size: 11px;
+          font-weight: 800;
+          letter-spacing: 1px;
+          margin-bottom: 12px;
+        }
+
+        .live-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: #34d399; animation: pulse 1.5s infinite; }
+
+        .sim-info h1 { margin: 0 0 8px; font-size: 28px; font-weight: 800; }
+        .sim-info p { margin: 0; color: #94a3b8; font-size: 14.5px; }
+
+        .sim-buttons { display: flex; gap: 12px; flex-wrap: wrap; }
+
+        .sim-btn {
+          padding: 12px 18px;
+          border-radius: 14px;
           font-weight: 700;
-          color: #1f2937;
-          margin: 0 0 8px 0;
-        }
-
-        .connection-status {
+          font-size: 13.5px;
+          cursor: pointer;
           display: flex;
           align-items: center;
           gap: 8px;
-          color: #64748b;
-          font-size: 14px;
+          border: none;
+          transition: all 0.2s;
         }
 
-        .status-indicator {
-          width: 8px;
-          height: 8px;
-          border-radius: 50%;
-          animation: pulse 2s infinite;
+        .sim-btn.arrival { background: #6366f1; color: white; }
+        .sim-btn.advance { background: #10b981; color: white; }
+        .sim-btn.broadcast { background: rgba(255,255,255,0.15); color: white; }
+        .sim-btn:hover:not(:disabled) { transform: translateY(-2px); }
+
+        .filter-bar {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          background: var(--glass-bg);
+          backdrop-filter: blur(18px);
+          padding: 16px 24px;
+          border-radius: 20px;
+          border: 1px solid var(--glass-border);
         }
 
-        .status-indicator.connected {
-          background: #10b981;
-        }
+        .facility-selector { display: flex; align-items: center; gap: 12px; }
+        .fac-icon { color: #6366f1; }
+        .facility-selector select { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--gray-300); font-weight: 600; font-size: 14px; }
 
-        .status-indicator.disconnected {
-          background: #ef4444;
-        }
-
-        .header-actions {
+        .refresh-btn {
+          background: var(--white);
+          border: 1px solid var(--gray-300);
+          padding: 10px 16px;
+          border-radius: 12px;
+          font-weight: 600;
+          cursor: pointer;
           display: flex;
           align-items: center;
-          gap: 16px;
+          gap: 6px;
         }
 
-        .time-range-select {
-          padding: 8px 12px;
-          border: 2px solid #e2e8f0;
-          border-radius: 8px;
-          font-size: 14px;
-          background: white;
-        }
+        .spin { animation: spin 1s linear infinite; }
 
-        .stats-grid {
+        .kpi-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-          gap: 24px;
-          margin-bottom: 32px;
+          grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+          gap: 20px;
         }
 
-        .stat-card {
-          background: rgba(255, 255, 255, 0.95);
-          backdrop-filter: blur(20px);
-          border-radius: 16px;
+        .kpi-card {
+          background: var(--white);
+          border-radius: 22px;
           padding: 24px;
           display: flex;
           align-items: center;
-          gap: 16px;
-          box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+          gap: 18px;
+          border: 1px solid var(--gray-200);
+          box-shadow: 0 6px 20px rgba(0,0,0,0.04);
         }
 
-        .stat-icon {
-          width: 60px;
-          height: 60px;
-          border-radius: 12px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          color: white;
-        }
+        .icon-wrapper { width: 52px; height: 52px; border-radius: 16px; display: flex; align-items: center; justify-content: center; }
+        .icon-wrapper.primary { background: rgba(99, 102, 241, 0.1); color: #6366f1; }
+        .icon-wrapper.green { background: rgba(16, 185, 129, 0.1); color: #10b981; }
+        .icon-wrapper.amber { background: rgba(245, 158, 11, 0.1); color: #f59e0b; }
+        .icon-wrapper.purple { background: rgba(168, 85, 247, 0.1); color: #a855f7; }
 
-        .stat-icon.total { background: #3b82f6; }
-        .stat-icon.active { background: #f59e0b; }
-        .stat-icon.completed { background: #10b981; }
-        .stat-icon.time { background: #8b5cf6; }
+        .kpi-label { font-size: 13px; color: var(--gray-500); font-weight: 600; }
+        .kpi-card h2 { margin: 4px 0 0; font-size: 28px; font-weight: 800; }
 
-        .stat-number {
-          font-size: 28px;
-          font-weight: 700;
-          color: #1f2937;
-        }
-
-        .stat-label {
-          font-size: 14px;
-          color: #64748b;
-        }
-
-        .charts-grid {
+        .charts-row {
           display: grid;
           grid-template-columns: 2fr 1fr;
           gap: 24px;
-          margin-bottom: 32px;
         }
 
         .chart-card {
-          background: rgba(255, 255, 255, 0.95);
-          backdrop-filter: blur(20px);
-          border-radius: 20px;
+          background: var(--white);
+          border-radius: 24px;
           padding: 24px;
-          box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+          border: 1px solid var(--gray-200);
+          box-shadow: 0 6px 20px rgba(0,0,0,0.04);
         }
 
-        .chart-card h3 {
-          font-size: 18px;
-          font-weight: 600;
-          color: #1f2937;
-          margin-bottom: 20px;
-        }
+        .chart-card h3 { margin: 0 0 20px; font-size: 16px; font-weight: 700; }
 
-        .queue-management {
-          background: rgba(255, 255, 255, 0.95);
-          backdrop-filter: blur(20px);
-          border-radius: 20px;
+        .table-card {
+          background: var(--white);
+          border-radius: 24px;
           padding: 24px;
-          box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+          border: 1px solid var(--gray-200);
+          box-shadow: 0 6px 20px rgba(0,0,0,0.04);
         }
 
-        .queue-management h3 {
-          font-size: 20px;
-          font-weight: 600;
-          color: #1f2937;
-          margin-bottom: 24px;
-        }
+        .table-card h3 { margin: 0 0 16px; font-size: 16px; font-weight: 700; }
 
-        .queue-table {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-        }
+        table { width: 100%; border-collapse: collapse; }
+        th { text-align: left; padding: 14px; font-size: 12px; color: var(--gray-500); border-bottom: 1px solid var(--gray-200); }
+        td { padding: 16px 14px; border-bottom: 1px solid var(--gray-100); font-size: 14px; }
 
-        .table-header {
-          display: grid;
-          grid-template-columns: 1fr 2fr 2fr 1fr 1fr 2fr;
-          gap: 16px;
-          padding: 16px;
-          background: #f8fafc;
-          border-radius: 12px;
-          font-weight: 600;
-          color: #374151;
-          font-size: 14px;
-        }
+        .q-tag { color: var(--primary); font-size: 15px; }
+        .srv-pill { background: var(--gray-100); padding: 4px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; }
 
-        .table-row {
-          display: grid;
-          grid-template-columns: 1fr 2fr 2fr 1fr 1fr 2fr;
-          gap: 16px;
-          padding: 16px;
-          background: white;
-          border-radius: 12px;
-          align-items: center;
-          border: 1px solid #e2e8f0;
-        }
+        .status-pill { padding: 4px 12px; border-radius: 16px; font-size: 11px; font-weight: 800; }
+        .status-pill.waiting { background: #fef3c7; color: #b45309; }
+        .status-pill.next { background: #d1fae5; color: #065f46; }
 
-        .queue-number {
-          font-weight: 600;
-          color: #1e40af;
-        }
+        .action-btns { display: flex; gap: 8px; }
+        .tbl-btn { padding: 6px 12px; border-radius: 10px; font-size: 12px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 4px; border: none; }
+        .tbl-btn.next { background: #6366f1; color: white; }
+        .tbl-btn.complete { background: #10b981; color: white; }
 
-        .customer-info {
-          display: flex;
-          flex-direction: column;
-          gap: 4px;
-        }
+        .empty-cell { text-align: center; padding: 36px; color: var(--gray-500); font-style: italic; }
 
-        .phone {
-          font-size: 12px;
-          color: #64748b;
-        }
+        .modal-backdrop { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.6); backdrop-filter: blur(6px); z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 20px; }
+        .modal-box { background: var(--white); border-radius: 24px; padding: 32px; width: 100%; max-width: 460px; box-shadow: 0 24px 64px rgba(0,0,0,0.25); }
+        .modal-box h2 { margin: 0 0 8px; display: flex; align-items: center; gap: 10px; font-size: 20px; }
+        .modal-box p { color: var(--gray-600); font-size: 13.5px; margin: 0 0 20px; }
 
-        .location {
-          color: #374151;
-          font-size: 14px;
-        }
+        .broadcast-form { display: flex; flex-direction: column; gap: 16px; }
+        .form-group { display: flex; flex-direction: column; gap: 6px; }
+        .form-group label { font-size: 13px; font-weight: 600; }
+        .form-group input, .form-group select, .form-group textarea { padding: 12px; border-radius: 12px; border: 1px solid var(--gray-300); font-size: 14px; }
 
-        .wait-time {
-          color: #64748b;
-          font-size: 14px;
-        }
+        .modal-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 8px; }
+        .btn-cancel { background: var(--gray-100); border: none; padding: 12px 18px; border-radius: 12px; font-weight: 600; cursor: pointer; }
+        .btn-send { background: #6366f1; color: white; border: none; padding: 12px 20px; border-radius: 12px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px; }
 
-        .status {
-          padding: 4px 12px;
-          border-radius: 20px;
-          font-size: 12px;
-          font-weight: 600;
-          text-align: center;
-          text-transform: uppercase;
-        }
-
-        .status.waiting {
-          background: rgba(245, 158, 11, 0.1);
-          color: #f59e0b;
-        }
-
-        .status.next {
-          background: rgba(16, 185, 129, 0.1);
-          color: #10b981;
-        }
-
-        .actions {
-          display: flex;
-          gap: 8px;
-        }
-
-        .action-btn {
-          padding: 6px 12px;
-          border: none;
-          border-radius: 6px;
-          font-size: 12px;
-          font-weight: 500;
-          cursor: pointer;
-          transition: all 0.3s ease;
-        }
-
-        .action-btn.next {
-          background: #10b981;
-          color: white;
-        }
-
-        .action-btn.complete {
-          background: #3b82f6;
-          color: white;
-        }
-
-        .action-btn.remove {
-          background: #ef4444;
-          color: white;
-        }
-
-        .action-btn:hover {
-          transform: translateY(-1px);
-          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
-        }
-
-        .empty-queue {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          padding: 60px 20px;
-          color: #64748b;
-        }
-
-        .empty-queue p {
-          margin-top: 16px;
-          font-size: 16px;
-        }
-
-        @media (max-width: 768px) {
-          .admin-container {
-            padding: 20px 16px;
-          }
-
-          .admin-header {
-            flex-direction: column;
-            gap: 20px;
-            text-align: center;
-          }
-
-          .charts-grid {
-            grid-template-columns: 1fr;
-          }
-
-          .table-header,
-          .table-row {
-            grid-template-columns: 1fr;
-            gap: 8px;
-          }
-
-          .table-header {
-            display: none;
-          }
-
-          .table-row {
-            display: flex;
-            flex-direction: column;
-            align-items: flex-start;
-          }
+        @media (max-width: 900px) {
+          .charts-row { grid-template-columns: 1fr; }
         }
       `}</style>
     </div>

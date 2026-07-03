@@ -1,23 +1,32 @@
 import React, { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { MapPin, Users, Search, Menu, X, Moon, Sun, Settings } from "lucide-react";
+import { MapPin, Users, Settings, Menu, X, Moon, Sun, Bell, CheckCircle2, Trash2 } from "lucide-react";
 import { useTheme } from "../contexts/ThemeContext";
 import { useSocket } from "../contexts/SocketContext";
 
 const Navbar = () => {
   const [isOpen, setIsOpen] = useState(false);
+  const [showNotifications, setShowNotifications] = useState(false);
   const location = useLocation();
-  const { theme, toggleTheme, isDark } = useTheme();
-  const { isConnected } = useSocket();
+  const { toggleTheme, isDark } = useTheme();
+  const { isConnected, notifications = [], unreadCount = 0, markAllAsRead, clearNotifications } = useSocket();
 
   const navItems = [
-    { path: "/", label: "Map", icon: MapPin },
-    { path: "/status", label: "Queue Status", icon: Users },
-    { path: "/admin", label: "Admin", icon: Settings },
+    { path: "/", label: "Map View", icon: MapPin },
+    { path: "/status", label: "Live Tracker", icon: Users },
+    { path: "/admin", label: "Admin Simulator", icon: Settings },
   ];
 
   const isActive = (path) => location.pathname === path;
+
+  const formatTimeAgo = (time) => {
+    if (!time) return "Just now";
+    const diff = Math.floor((new Date() - new Date(time)) / 60000);
+    if (diff < 1) return "Just now";
+    if (diff < 60) return `${diff}m ago`;
+    return `${Math.floor(diff / 60)}h ago`;
+  };
 
   return (
     <>
@@ -47,7 +56,7 @@ const Navbar = () => {
                     className="connection-indicator"
                   >
                     <div className="pulse-dot" />
-                    <span>Live</span>
+                    <span>Live Sync</span>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -81,6 +90,70 @@ const Navbar = () => {
                 </Link>
               );
             })}
+
+            {/* Notification Bell */}
+            <div className="notification-wrapper">
+              <motion.button
+                whileHover={{ scale: 1.05 }}
+                whileTap={{ scale: 0.95 }}
+                className="action-icon-btn"
+                onClick={() => {
+                  setShowNotifications(!showNotifications);
+                  if (!showNotifications && unreadCount > 0) {
+                    markAllAsRead();
+                  }
+                }}
+                title="Notifications"
+              >
+                <Bell size={18} />
+                {unreadCount > 0 && (
+                  <span className="notification-badge">{unreadCount}</span>
+                )}
+              </motion.button>
+
+              {/* Notification Tray Popup */}
+              <AnimatePresence>
+                {showNotifications && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 15, scale: 0.95 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 15, scale: 0.95 }}
+                    transition={{ duration: 0.2 }}
+                    className="notification-dropdown"
+                  >
+                    <div className="notif-header">
+                      <h3>Notifications</h3>
+                      <div className="notif-actions">
+                        {notifications.length > 0 && (
+                          <button onClick={clearNotifications} title="Clear all" className="clear-btn">
+                            <Trash2 size={14} /> Clear
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="notif-list">
+                      {notifications.length === 0 ? (
+                        <div className="empty-notif">
+                          <CheckCircle2 size={32} color="#94a3b8" />
+                          <p>You're all caught up!</p>
+                        </div>
+                      ) : (
+                        notifications.map((n) => (
+                          <div key={n.id} className={`notif-item ${n.read ? 'read' : 'unread'}`}>
+                            <div className="notif-title">
+                              <strong>{n.title}</strong>
+                              <span>{formatTimeAgo(n.time)}</span>
+                            </div>
+                            <p className="notif-msg">{n.message}</p>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
             
             {/* Enhanced Theme Toggle */}
             <motion.button
@@ -151,6 +224,17 @@ const Navbar = () => {
                     </motion.div>
                   );
                 })}
+
+                <button
+                  className="mobile-theme-toggle"
+                  onClick={() => {
+                    setShowNotifications(!showNotifications);
+                    setIsOpen(false);
+                  }}
+                >
+                  <Bell size={18} />
+                  <span>Notifications ({unreadCount})</span>
+                </button>
                 
                 <motion.button
                   initial={{ x: -50, opacity: 0 }}
@@ -192,7 +276,7 @@ const Navbar = () => {
         }
 
         .navbar-container {
-          max-width: 1200px;
+          max-width: 1300px;
           margin: 0 auto;
           padding: 0 24px;
           height: 80px;
@@ -213,10 +297,10 @@ const Navbar = () => {
         }
 
         .brand-icon-wrapper {
-          width: 40px;
-          height: 40px;
+          width: 42px;
+          height: 42px;
           background: var(--gradient-secondary);
-          border-radius: 12px;
+          border-radius: 14px;
           display: flex;
           align-items: center;
           justify-content: center;
@@ -228,7 +312,7 @@ const Navbar = () => {
         }
 
         .brand-text {
-          font-size: 28px;
+          font-size: 26px;
           font-weight: 800;
           background: var(--gradient-secondary);
           -webkit-background-clip: text;
@@ -260,7 +344,7 @@ const Navbar = () => {
 
         .desktop-menu {
           display: flex;
-          gap: 8px;
+          gap: 12px;
           align-items: center;
         }
 
@@ -280,7 +364,7 @@ const Navbar = () => {
           display: flex;
           align-items: center;
           gap: 8px;
-          padding: 12px 20px;
+          padding: 10px 18px;
           border-radius: 16px;
           transition: all var(--transition-normal);
           position: relative;
@@ -304,17 +388,149 @@ const Navbar = () => {
           bottom: -2px;
           left: 50%;
           transform: translateX(-50%);
-          width: 20px;
+          width: 24px;
           height: 3px;
           background: var(--primary);
           border-radius: 2px;
+        }
+
+        .notification-wrapper {
+          position: relative;
+        }
+
+        .action-icon-btn {
+          background: rgba(99, 102, 241, 0.1);
+          border: none;
+          border-radius: 16px;
+          padding: 12px;
+          color: var(--primary);
+          cursor: pointer;
+          position: relative;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          transition: all 0.2s;
+        }
+
+        .action-icon-btn:hover {
+          background: rgba(99, 102, 241, 0.2);
+          transform: translateY(-1px);
+        }
+
+        .notification-badge {
+          position: absolute;
+          top: 4px;
+          right: 4px;
+          background: #ef4444;
+          color: white;
+          font-size: 10px;
+          font-weight: bold;
+          border-radius: 10px;
+          padding: 2px 6px;
+          min-width: 18px;
+          text-align: center;
+        }
+
+        .notification-dropdown {
+          position: absolute;
+          top: 52px;
+          right: 0;
+          width: 340px;
+          background: var(--white);
+          border-radius: 18px;
+          box-shadow: 0 16px 40px rgba(0, 0, 0, 0.15);
+          border: 1px solid var(--gray-200);
+          overflow: hidden;
+          z-index: 1050;
+        }
+
+        .notif-header {
+          padding: 14px 18px;
+          background: var(--gray-50);
+          border-bottom: 1px solid var(--gray-200);
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+        }
+
+        .notif-header h3 {
+          margin: 0;
+          font-size: 15px;
+          font-weight: 600;
+          color: var(--gray-800);
+        }
+
+        .clear-btn {
+          background: none;
+          border: none;
+          color: #ef4444;
+          font-size: 12px;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          gap: 4px;
+        }
+
+        .notif-list {
+          max-height: 320px;
+          overflow-y: auto;
+        }
+
+        .empty-notif {
+          padding: 36px 20px;
+          text-align: center;
+          color: var(--gray-500);
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 8px;
+        }
+
+        .empty-notif p {
+          margin: 0;
+          font-size: 14px;
+        }
+
+        .notif-item {
+          padding: 14px 18px;
+          border-bottom: 1px solid var(--gray-100);
+          transition: background 0.2s;
+        }
+
+        .notif-item:last-child {
+          border-bottom: none;
+        }
+
+        .notif-item.unread {
+          background: rgba(99, 102, 241, 0.05);
+        }
+
+        .notif-title {
+          display: flex;
+          justify-content: space-between;
+          font-size: 13px;
+          color: var(--gray-800);
+          margin-bottom: 4px;
+        }
+
+        .notif-title span {
+          font-size: 11px;
+          color: var(--gray-400);
+          font-weight: normal;
+        }
+
+        .notif-msg {
+          margin: 0;
+          font-size: 12px;
+          color: var(--gray-600);
+          line-height: 1.4;
         }
 
         .theme-toggle {
           background: rgba(99, 102, 241, 0.1);
           border: none;
           border-radius: 16px;
-          padding: 12px 16px;
+          padding: 10px 16px;
           color: var(--primary);
           cursor: pointer;
           transition: all var(--transition-normal);
@@ -426,31 +642,11 @@ const Navbar = () => {
           }
 
           .brand-text {
-            font-size: 24px;
-          }
-
-          .brand-icon-wrapper {
-            width: 36px;
-            height: 36px;
+            font-size: 22px;
           }
 
           .connection-indicator {
             display: none;
-          }
-        }
-
-        @media (max-width: 480px) {
-          .navbar-container {
-            padding: 0 16px;
-          }
-
-          .brand-text {
-            font-size: 20px;
-          }
-
-          .brand-icon-wrapper {
-            width: 32px;
-            height: 32px;
           }
         }
       `}</style>

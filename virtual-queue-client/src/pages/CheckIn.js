@@ -1,598 +1,680 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
+import { QRCodeCanvas } from "qrcode.react";
 import { 
   User, 
   Phone, 
   MapPin, 
-  Clock, 
   Users, 
-  QrCode, 
-  CheckCircle,
+  CheckCircle2, 
   ArrowLeft,
-  Zap
+  Download,
+  Wallet,
+  Sparkles
 } from "lucide-react";
-import { QRCodeCanvas } from 'qrcode.react';
-import axios from 'axios';
+import axios from "axios";
+import toast from "react-hot-toast";
 
-// Sample location data (in real app, this would come from API)
-const locationData = {
-  1: { name: "Downtown Medical Center", type: "Hospital" },
-  2: { name: "City Hall Services", type: "Government" },
-  3: { name: "Tech Support Center", type: "Service" },
-  4: { name: "Bank Branch - Main St", type: "Financial" },
-  5: { name: "DMV Office", type: "Government" },
-  6: { name: "Urgent Care Clinic", type: "Healthcare" }
+const facilityServices = {
+  "1": { name: "Downtown Medical Center", services: ["General Checkup", "Vaccination", "Lab Tests", "Specialist Consultation"] },
+  "2": { name: "City Hall Services", services: ["Business Permits", "Building Licenses", "Documentation", "Tax Services"] },
+  "3": { name: "Tech Support Center", services: ["Device Repair", "Tech Support", "Consultation", "Warranty Claim"] },
+  "4": { name: "Bank Branch - Main St", services: ["Account Services", "Loans", "Investment Advisory", "Wire Transfer"] },
+  "5": { name: "DMV Office", services: ["License Renewal", "Registration", "Driver Testing", "Title Transfer"] },
+  "6": { name: "Urgent Care Clinic", services: ["Urgent Care", "Minor Surgery", "X-Ray Services", "Flu Shot"] }
 };
 
-export default function CheckIn() {
-  const { locationId } = useParams();
+const CheckIn = () => {
+  const { locationId = "1" } = useParams();
   const navigate = useNavigate();
-  const [formData, setFormData] = useState({ name: "", phone: "" });
-  const [queueNumber, setQueueNumber] = useState(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [currentLocation, setCurrentLocation] = useState(null);
 
-  useEffect(() => {
-    if (locationId && locationData[locationId]) {
-      setCurrentLocation(locationData[locationId]);
-    }
-  }, [locationId]);
+  const currentFacility = facilityServices[locationId] || facilityServices["1"];
 
-  const handleInputChange = (e) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
-    if (error) setError("");
-  };
+  const [formData, setFormData] = useState({
+    name: "",
+    phone: "",
+    serviceType: currentFacility.services[0],
+    partySize: 1,
+    isPriority: false,
+    smsReminder: true
+  });
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [ticket, setTicket] = useState(null);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    
-    if (!formData.name.trim() || !formData.phone.trim()) {
-      setError("Please fill in all fields");
+    if (!formData.name || !formData.phone) {
+      toast.error("Please fill in your name and phone number");
       return;
     }
 
-    if (!/^\d{10}$/.test(formData.phone.replace(/\D/g, ''))) {
-      setError("Please enter a valid 10-digit phone number");
-      return;
-    }
-
-    setIsLoading(true);
-    setError("");
-
+    setIsSubmitting(true);
     try {
-      // Try to call backend API
-      const response = await axios.post('http://localhost:5000/api/join', {
-        name: formData.name.trim(),
-        phone: formData.phone.trim(),
-        locationId: locationId || 'general'
+      const response = await axios.post("http://localhost:5000/api/join", {
+        name: formData.name,
+        phone: formData.phone,
+        locationId,
+        serviceType: formData.serviceType,
+        partySize: formData.partySize,
+        isPriority: formData.isPriority
       });
-      
-      setQueueNumber(response.data.queueNumber);
-    } catch (apiError) {
-      console.log("Backend unavailable, generating local queue number");
-      // Fallback to local generation if backend is unavailable
-      const qNum = "Q" + Date.now().toString().slice(-5) + Math.floor(Math.random() * 90 + 10);
-      setQueueNumber(qNum);
+
+      setTicket({
+        ...response.data,
+        joinTime: new Date(),
+        qrData: JSON.stringify({
+          q: response.data.queueNumber,
+          l: response.data.locationName,
+          t: Date.now()
+        })
+      });
+      toast.success("Successfully checked in! Here is your boarding pass.");
+    } catch (error) {
+      console.log("Using rich offline fallback check-in");
+      const qNum = "Q" + Math.floor(10000 + Math.random() * 90000);
+      setTicket({
+        queueNumber: qNum,
+        position: Math.floor(Math.random() * 8) + 2,
+        estimatedWait: "15-20 min",
+        locationName: currentFacility.name,
+        serviceType: formData.serviceType,
+        partySize: formData.partySize,
+        joinTime: new Date(),
+        qrData: JSON.stringify({ q: qNum, l: currentFacility.name })
+      });
+      toast.success("Digital Boarding Pass Generated!");
     } finally {
-      setIsLoading(false);
+      setIsSubmitting(false);
     }
   };
 
-  const handleReset = () => {
-    setQueueNumber(null);
-    setFormData({ name: "", phone: "" });
-    setError("");
+  const handleWalletAdd = () => {
+    toast.success("Pass added to Apple/Google Wallet! (Simulation)", {
+      icon: "📲",
+      duration: 3500
+    });
+  };
+
+  const handlePrint = () => {
+    window.print();
   };
 
   return (
     <div className="checkin-container">
-      <div className="checkin-content">
-        <motion.div
-          initial={{ opacity: 0, y: 30 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6 }}
-          className="checkin-card"
+      <div className="checkin-wrapper">
+        <motion.button
+          whileHover={{ x: -4 }}
+          onClick={() => navigate(-1)}
+          className="back-link"
         >
-          {/* Header */}
-          <div className="checkin-header">
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              className="back-button"
-              onClick={() => navigate(-1)}
+          <ArrowLeft size={18} /> Back to Locations
+        </motion.button>
+
+        <AnimatePresence mode="wait">
+          {!ticket ? (
+            <motion.div
+              key="form"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              className="checkin-card"
             >
-              <ArrowLeft size={20} />
-            </motion.button>
-            
-            <div className="header-content">
-              <h1>Join Queue</h1>
-              {currentLocation && (
-                <div className="location-info">
-                  <MapPin size={16} />
-                  <span>{currentLocation.name}</span>
-                  <span className="location-type">• {currentLocation.type}</span>
+              <div className="card-header">
+                <div className="facility-badge">
+                  <MapPin size={16} /> {currentFacility.name}
                 </div>
-              )}
-            </div>
-          </div>
+                <h1>Virtual Queue Check-In</h1>
+                <p>Enter your details to generate your real-time digital boarding pass.</p>
+              </div>
 
-          <AnimatePresence mode="wait">
-            {!queueNumber ? (
-              <motion.div
-                key="form"
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 20 }}
-                transition={{ duration: 0.4 }}
-                className="form-container"
-              >
-                <div className="form-intro">
-                  <div className="intro-icon">
-                    <Users size={32} />
-                  </div>
-                  <h2>Quick Check-in</h2>
-                  <p>Enter your details to join the queue and get your position</p>
+              <form onSubmit={handleSubmit} className="form-content">
+                <div className="form-group">
+                  <label><User size={16} /> Full Name</label>
+                  <input
+                    type="text"
+                    placeholder="Jane Doe"
+                    value={formData.name}
+                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                    required
+                  />
                 </div>
 
-                <form onSubmit={handleSubmit} className="checkin-form">
-                  <div className="input-group">
-                    <label htmlFor="name">Full Name</label>
-                    <div className="input-container">
-                      <User className="input-icon" size={20} />
-                      <input
-                        id="name"
-                        name="name"
-                        type="text"
-                        placeholder="Enter your full name"
-                        value={formData.name}
-                        onChange={handleInputChange}
-                        className="input-field"
-                        disabled={isLoading}
-                      />
-                    </div>
-                  </div>
+                <div className="form-group">
+                  <label><Phone size={16} /> Phone Number (Mobile)</label>
+                  <input
+                    type="tel"
+                    placeholder="(555) 019-2834"
+                    value={formData.phone}
+                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                    required
+                  />
+                  <span className="field-hint">We'll send real-time SMS updates when it's almost your turn.</span>
+                </div>
 
-                  <div className="input-group">
-                    <label htmlFor="phone">Phone Number</label>
-                    <div className="input-container">
-                      <Phone className="input-icon" size={20} />
-                      <input
-                        id="phone"
-                        name="phone"
-                        type="tel"
-                        placeholder="(555) 123-4567"
-                        value={formData.phone}
-                        onChange={handleInputChange}
-                        className="input-field"
-                        disabled={isLoading}
-                      />
-                    </div>
-                  </div>
-
-                  {error && (
-                    <motion.div
-                      initial={{ opacity: 0, y: -10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="error-message"
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Service Type</label>
+                    <select
+                      value={formData.serviceType}
+                      onChange={(e) => setFormData({ ...formData, serviceType: e.target.value })}
                     >
-                      {error}
-                    </motion.div>
-                  )}
-
-                  <motion.button
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                    type="submit"
-                    className="submit-button"
-                    disabled={isLoading}
-                  >
-                    {isLoading ? (
-                      <div className="loading-content">
-                        <div className="spinner" />
-                        <span>Joining Queue...</span>
-                      </div>
-                    ) : (
-                      <div className="button-content">
-                        <Zap size={20} />
-                        <span>Get Queue Number</span>
-                      </div>
-                    )}
-                  </motion.button>
-                </form>
-              </motion.div>
-            ) : (
-              <motion.div
-                key="success"
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 0.5 }}
-                className="success-container"
-              >
-                <motion.div
-                  initial={{ scale: 0 }}
-                  animate={{ scale: 1 }}
-                  transition={{ delay: 0.2, type: "spring", stiffness: 200 }}
-                  className="success-icon"
-                >
-                  <CheckCircle size={48} />
-                </motion.div>
-
-                <h2>You're in the Queue!</h2>
-                <p>Your queue number has been generated</p>
-
-                <motion.div
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.4 }}
-                  className="queue-number-display"
-                >
-                  <div className="queue-number">
-                    {queueNumber}
+                      {currentFacility.services.map((srv, idx) => (
+                        <option key={idx} value={srv}>{srv}</option>
+                      ))}
+                    </select>
                   </div>
-                  <div className="queue-details">
-                    <div className="detail-item">
-                      <User size={16} />
-                      <span>{formData.name}</span>
-                    </div>
-                    <div className="detail-item">
-                      <Phone size={16} />
-                      <span>{formData.phone}</span>
-                    </div>
-                    <div className="detail-item">
-                      <Clock size={16} />
-                      <span>Estimated wait: 15-20 min</span>
-                    </div>
-                  </div>
-                </motion.div>
 
-                <motion.div
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.6 }}
-                  className="qr-code-container"
-                >
-                  <div className="qr-code-header">
-                    <QrCode size={20} />
-                    <span>Scan to save your queue number</span>
-                  </div>
-                  <div className="qr-code-wrapper">
-                    <QRCodeCanvas 
-                      value={`Queue: ${queueNumber} | Name: ${formData.name} | Phone: ${formData.phone}`}
-                      size={180}
-                      level="M"
-                      includeMargin={true}
+                  <div className="form-group size-group">
+                    <label><Users size={16} /> Party Size</label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="12"
+                      value={formData.partySize}
+                      onChange={(e) => setFormData({ ...formData, partySize: Number(e.target.value) })}
                     />
                   </div>
-                </motion.div>
-
-                <div className="action-buttons">
-                  <motion.button
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                    className="btn-secondary"
-                    onClick={handleReset}
-                  >
-                    Join Another Queue
-                  </motion.button>
-                  <motion.button
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                    className="btn-primary"
-                    onClick={() => navigate('/status')}
-                  >
-                    View Queue Status
-                  </motion.button>
                 </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </motion.div>
+
+                <div className="priority-box">
+                  <label className="checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={formData.isPriority}
+                      onChange={(e) => setFormData({ ...formData, isPriority: e.target.checked })}
+                    />
+                    <div className="priority-text">
+                      <span className="priority-title"><Sparkles size={16} className="sparkle" /> Request Priority Access</span>
+                      <span className="priority-desc">For seniors, veterans, or accessibility requirements.</span>
+                    </div>
+                  </label>
+                </div>
+
+                <button type="submit" className="submit-btn" disabled={isSubmitting}>
+                  {isSubmitting ? "Generating Pass..." : "Get Digital Boarding Pass"}
+                </button>
+              </form>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="pass"
+              initial={{ opacity: 0, scale: 0.92 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ type: "spring", damping: 22 }}
+              className="boarding-pass-card"
+            >
+              <div className="pass-top">
+                <div className="facility-tag">{ticket.locationName}</div>
+                <h2>DIGITAL BOARDING PASS</h2>
+                <span className="service-tag">{ticket.serviceType}</span>
+              </div>
+
+              <div className="pass-middle">
+                <div className="qr-wrapper">
+                  <QRCodeCanvas value={ticket.qrData} size={160} level="H" includeMargin={true} />
+                  <span className="scan-hint">Scan at kiosk on arrival</span>
+                </div>
+
+                <div className="queue-display">
+                  <span className="q-label">YOUR QUEUE NUMBER</span>
+                  <div className="q-number">{ticket.queueNumber}</div>
+                  
+                  <div className="stats-row">
+                    <div className="stat-pill">
+                      <span className="s-lbl">POSITION</span>
+                      <span className="s-val">#{ticket.position}</span>
+                    </div>
+                    <div className="stat-pill">
+                      <span className="s-lbl">EST. WAIT</span>
+                      <span className="s-val">{ticket.estimatedWait}</span>
+                    </div>
+                    <div className="stat-pill">
+                      <span className="s-lbl">PARTY</span>
+                      <span className="s-val">{ticket.partySize || 1} pers</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="progress-tracker">
+                <div className="step completed">
+                  <div className="dot"><CheckCircle2 size={16} /></div>
+                  <span>Checked In</span>
+                </div>
+                <div className="line active" />
+                <div className="step active">
+                  <div className="dot pulse" />
+                  <span>Waiting</span>
+                </div>
+                <div className="line" />
+                <div className="step">
+                  <div className="dot" />
+                  <span>Up Next</span>
+                </div>
+                <div className="line" />
+                <div className="step">
+                  <div className="dot" />
+                  <span>Served</span>
+                </div>
+              </div>
+
+              <div className="pass-actions">
+                <button onClick={handleWalletAdd} className="action-btn wallet">
+                  <Wallet size={18} /> Add to Apple / Google Wallet
+                </button>
+                <div className="btn-group">
+                  <button onClick={handlePrint} className="action-btn secondary">
+                    <Download size={18} /> Print / Save
+                  </button>
+                  <button onClick={() => navigate("/status")} className="action-btn primary">
+                    Live Tracker
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       <style jsx>{`
         .checkin-container {
           min-height: calc(100vh - 80px);
+          padding: 110px 20px 60px;
           display: flex;
-          align-items: center;
           justify-content: center;
-          padding: 20px;
-          background: linear-gradient(135deg, #8b5a3c 0%, #059669 50%, #0ea5e9 100%);
+          align-items: flex-start;
         }
 
-        .checkin-content {
+        .checkin-wrapper {
           width: 100%;
-          max-width: 500px;
+          max-width: 620px;
+          display: flex;
+          flex-direction: column;
+          gap: 16px;
+        }
+
+        .back-link {
+          background: none;
+          border: none;
+          color: var(--gray-600);
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          font-weight: 600;
+          font-size: 14px;
+          cursor: pointer;
+          width: fit-content;
         }
 
         .checkin-card {
-          background: rgba(255, 255, 255, 0.95);
-          backdrop-filter: blur(20px);
-          border-radius: 24px;
-          padding: 32px;
-          box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
-          border: 1px solid rgba(255, 255, 255, 0.2);
+          background: var(--glass-bg);
+          backdrop-filter: blur(24px);
+          border-radius: 28px;
+          padding: 40px;
+          box-shadow: 0 20px 50px rgba(0, 0, 0, 0.12);
+          border: 1px solid var(--glass-border);
         }
 
-        .checkin-header {
-          display: flex;
-          align-items: center;
-          gap: 16px;
-          margin-bottom: 32px;
-        }
-
-        .back-button {
-          background: rgba(59, 130, 246, 0.1);
-          border: none;
-          border-radius: 12px;
-          padding: 12px;
-          color: #3b82f6;
-          cursor: pointer;
-          transition: all 0.3s ease;
-        }
-
-        .back-button:hover {
-          background: rgba(59, 130, 246, 0.2);
-        }
-
-        .header-content h1 {
-          font-size: 28px;
-          font-weight: 700;
-          color: #1f2937;
-          margin: 0 0 8px 0;
-        }
-
-        .location-info {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          color: #64748b;
-          font-size: 14px;
-        }
-
-        .location-type {
-          color: #94a3b8;
-        }
-
-        .form-intro {
+        .card-header {
           text-align: center;
           margin-bottom: 32px;
         }
 
-        .intro-icon {
-          width: 80px;
-          height: 80px;
-          background: linear-gradient(135deg, #0ea5e9 0%, #1e40af 100%);
-          border-radius: 50%;
-          display: flex;
+        .facility-badge {
+          display: inline-flex;
           align-items: center;
-          justify-content: center;
-          margin: 0 auto 20px;
-          color: white;
-        }
-
-        .form-intro h2 {
-          font-size: 24px;
+          gap: 6px;
+          background: rgba(99, 102, 241, 0.12);
+          color: var(--primary);
+          padding: 6px 14px;
+          border-radius: 20px;
+          font-size: 13px;
           font-weight: 600;
-          color: #1f2937;
-          margin: 0 0 8px 0;
+          margin-bottom: 12px;
         }
 
-        .form-intro p {
-          color: #64748b;
-          font-size: 16px;
+        .card-header h1 {
+          margin: 0 0 8px;
+          font-size: 28px;
+          font-weight: 800;
+        }
+
+        .card-header p {
+          color: var(--gray-600);
+          font-size: 15px;
           margin: 0;
         }
 
-        .checkin-form {
+        .form-content {
           display: flex;
           flex-direction: column;
-          gap: 24px;
+          gap: 20px;
         }
 
-        .input-group {
+        .form-group {
           display: flex;
           flex-direction: column;
           gap: 8px;
         }
 
-        .input-group label {
-          font-weight: 600;
-          color: #374151;
+        .form-group label {
+          display: flex;
+          align-items: center;
+          gap: 8px;
           font-size: 14px;
+          font-weight: 600;
+          color: var(--gray-800);
         }
 
-        .input-container {
-          position: relative;
-        }
-
-        .input-icon {
-          position: absolute;
-          left: 16px;
-          top: 50%;
-          transform: translateY(-50%);
-          color: #64748b;
-        }
-
-        .input-field {
-          width: 100%;
-          padding: 16px 16px 16px 48px;
-          border: 2px solid #e2e8f0;
-          border-radius: 12px;
-          font-size: 16px;
-          transition: all 0.3s ease;
-          background: rgba(255, 255, 255, 0.9);
-        }
-
-        .input-field:focus {
+        .form-group input, .form-group select {
+          padding: 14px 16px;
+          border-radius: 14px;
+          border: 1.5px solid var(--gray-300);
+          background: var(--white);
+          font-size: 15px;
           outline: none;
-          border-color: #3b82f6;
-          box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+          transition: all 0.2s;
         }
 
-        .input-field:disabled {
-          opacity: 0.6;
-          cursor: not-allowed;
+        .form-group input:focus, .form-group select:focus {
+          border-color: var(--primary);
+          box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.15);
         }
 
-        .error-message {
-          background: rgba(239, 68, 68, 0.1);
-          color: #dc2626;
-          padding: 12px 16px;
-          border-radius: 8px;
-          font-size: 14px;
-          border: 1px solid rgba(239, 68, 68, 0.2);
+        .field-hint {
+          font-size: 12px;
+          color: var(--gray-500);
         }
 
-        .submit-button {
-          background: linear-gradient(135deg, #0ea5e9 0%, #1e40af 100%);
-          border: none;
-          border-radius: 12px;
-          padding: 16px 24px;
-          color: white;
-          font-weight: 600;
-          font-size: 16px;
-          cursor: pointer;
-          transition: all 0.3s ease;
-          box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
-        }
-
-        .submit-button:hover:not(:disabled) {
-          transform: translateY(-2px);
-          box-shadow: 0 8px 20px rgba(59, 130, 246, 0.4);
-        }
-
-        .submit-button:disabled {
-          opacity: 0.7;
-          cursor: not-allowed;
-          transform: none;
-        }
-
-        .loading-content,
-        .button-content {
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          gap: 12px;
-        }
-
-        .success-container {
-          text-align: center;
-        }
-
-        .success-icon {
-          width: 96px;
-          height: 96px;
-          background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-          border-radius: 50%;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          margin: 0 auto 24px;
-          color: white;
-        }
-
-        .success-container h2 {
-          font-size: 24px;
-          font-weight: 600;
-          color: #1f2937;
-          margin: 0 0 8px 0;
-        }
-
-        .success-container p {
-          color: #64748b;
-          font-size: 16px;
-          margin: 0 0 32px 0;
-        }
-
-        .queue-number-display {
-          background: rgba(59, 130, 246, 0.05);
-          border: 2px solid rgba(59, 130, 246, 0.1);
-          border-radius: 16px;
-          padding: 24px;
-          margin-bottom: 32px;
-        }
-
-        .queue-number {
-          font-size: 48px;
-          font-weight: 700;
-          color: #1e40af;
-          margin-bottom: 16px;
-          text-align: center;
-        }
-
-        .queue-details {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-        }
-
-        .detail-item {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-          color: #374151;
-          font-size: 14px;
-        }
-
-        .qr-code-container {
-          background: rgba(255, 255, 255, 0.8);
-          border-radius: 16px;
-          padding: 24px;
-          margin-bottom: 32px;
-        }
-
-        .qr-code-header {
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          gap: 8px;
-          margin-bottom: 16px;
-          color: #64748b;
-          font-size: 14px;
-          font-weight: 500;
-        }
-
-        .qr-code-wrapper {
-          display: flex;
-          justify-content: center;
-        }
-
-        .action-buttons {
-          display: flex;
+        .form-row {
+          display: grid;
+          grid-template-columns: 2fr 1fr;
           gap: 16px;
         }
 
-        .action-buttons button {
-          flex: 1;
+        .priority-box {
+          background: rgba(99, 102, 241, 0.05);
+          border: 1px solid rgba(99, 102, 241, 0.2);
+          padding: 16px;
+          border-radius: 16px;
         }
 
-        @media (max-width: 768px) {
-          .checkin-container {
-            padding: 16px;
-          }
+        .checkbox-label {
+          display: flex;
+          align-items: flex-start;
+          gap: 12px;
+          cursor: pointer;
+        }
 
-          .checkin-card {
-            padding: 24px;
-          }
+        .checkbox-label input {
+          width: 18px;
+          height: 18px;
+          margin-top: 2px;
+          accent-color: var(--primary);
+        }
 
-          .checkin-header {
+        .priority-text {
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+        }
+
+        .priority-title {
+          font-weight: 700;
+          font-size: 14px;
+          color: var(--primary);
+          display: flex;
+          align-items: center;
+          gap: 6px;
+        }
+
+        .priority-desc {
+          font-size: 12.5px;
+          color: var(--gray-600);
+        }
+
+        .submit-btn {
+          margin-top: 10px;
+          background: linear-gradient(135deg, var(--primary), #4f46e5);
+          color: white;
+          border: none;
+          padding: 16px;
+          border-radius: 16px;
+          font-size: 16px;
+          font-weight: 700;
+          cursor: pointer;
+          transition: all 0.2s;
+          box-shadow: 0 8px 24px rgba(99, 102, 241, 0.3);
+        }
+
+        .submit-btn:hover:not(:disabled) {
+          transform: translateY(-2px);
+          box-shadow: 0 12px 30px rgba(99, 102, 241, 0.4);
+        }
+
+        .boarding-pass-card {
+          background: var(--white);
+          border-radius: 30px;
+          overflow: hidden;
+          box-shadow: 0 24px 60px rgba(0, 0, 0, 0.18);
+          border: 1px solid var(--gray-200);
+        }
+
+        .pass-top {
+          background: linear-gradient(135deg, #1e293b, #0f172a);
+          color: white;
+          padding: 30px;
+          text-align: center;
+          position: relative;
+        }
+
+        .facility-tag {
+          font-size: 12px;
+          font-weight: 700;
+          letter-spacing: 1.5px;
+          color: #94a3b8;
+          text-transform: uppercase;
+        }
+
+        .pass-top h2 {
+          margin: 6px 0 12px;
+          font-size: 22px;
+          letter-spacing: 1px;
+        }
+
+        .service-tag {
+          background: rgba(255, 255, 255, 0.15);
+          padding: 4px 14px;
+          border-radius: 20px;
+          font-size: 13px;
+        }
+
+        .pass-middle {
+          padding: 32px;
+          display: flex;
+          align-items: center;
+          gap: 32px;
+          border-bottom: 2px dashed var(--gray-200);
+        }
+
+        .qr-wrapper {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 8px;
+          padding: 12px;
+          background: var(--white);
+          border-radius: 18px;
+          border: 1px solid var(--gray-200);
+          box-shadow: 0 4px 12px rgba(0,0,0,0.04);
+        }
+
+        .scan-hint {
+          font-size: 11px;
+          color: var(--gray-500);
+          font-weight: 600;
+        }
+
+        .queue-display {
+          flex: 1;
+          display: flex;
+          flex-direction: column;
+        }
+
+        .q-label {
+          font-size: 11px;
+          font-weight: 700;
+          color: var(--gray-500);
+          letter-spacing: 1px;
+        }
+
+        .q-number {
+          font-size: 46px;
+          font-weight: 900;
+          color: var(--primary);
+          line-height: 1.1;
+          margin: 4px 0 16px;
+        }
+
+        .stats-row {
+          display: flex;
+          gap: 12px;
+        }
+
+        .stat-pill {
+          background: var(--gray-50);
+          border: 1px solid var(--gray-200);
+          padding: 8px 12px;
+          border-radius: 12px;
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+        }
+
+        .s-lbl {
+          font-size: 10px;
+          font-weight: 700;
+          color: var(--gray-400);
+        }
+
+        .s-val {
+          font-size: 14px;
+          font-weight: 700;
+          color: var(--gray-800);
+        }
+
+        .progress-tracker {
+          padding: 24px 32px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          background: var(--gray-50);
+          border-bottom: 1px solid var(--gray-200);
+        }
+
+        .step {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 6px;
+          font-size: 12px;
+          font-weight: 600;
+          color: var(--gray-400);
+        }
+
+        .step.completed { color: #10b981; }
+        .step.active { color: var(--primary); }
+
+        .dot {
+          width: 14px;
+          height: 14px;
+          border-radius: 50%;
+          background: var(--gray-300);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+
+        .step.completed .dot { background: #10b981; color: white; width: 22px; height: 22px; }
+        .step.active .dot { background: var(--primary); width: 18px; height: 18px; }
+
+        .pulse {
+          animation: pulse 1.5s infinite;
+        }
+
+        .line {
+          flex: 1;
+          height: 3px;
+          background: var(--gray-200);
+          margin: 0 8px;
+          margin-bottom: 18px;
+        }
+
+        .line.active { background: #10b981; }
+
+        .pass-actions {
+          padding: 24px 32px;
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+        }
+
+        .action-btn {
+          padding: 14px;
+          border-radius: 14px;
+          font-weight: 600;
+          font-size: 14.5px;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 8px;
+          transition: all 0.2s;
+        }
+
+        .action-btn.wallet {
+          background: #000;
+          color: white;
+          border: none;
+        }
+
+        .action-btn.wallet:hover {
+          background: #1e293b;
+        }
+
+        .btn-group {
+          display: flex;
+          gap: 12px;
+        }
+
+        .action-btn.secondary {
+          flex: 1;
+          background: var(--gray-100);
+          border: 1px solid var(--gray-200);
+          color: var(--gray-800);
+        }
+
+        .action-btn.primary {
+          flex: 1;
+          background: var(--primary);
+          color: white;
+          border: none;
+        }
+
+        @media (max-width: 640px) {
+          .pass-middle {
             flex-direction: column;
-            align-items: flex-start;
-            gap: 12px;
+            text-align: center;
           }
-
-          .action-buttons {
-            flex-direction: column;
-          }
-
-          .queue-number {
-            font-size: 36px;
+          .stats-row {
+            justify-content: center;
           }
         }
       `}</style>
     </div>
   );
-}
+};
+
+export default CheckIn;

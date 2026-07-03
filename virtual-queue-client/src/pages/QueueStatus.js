@@ -11,84 +11,49 @@ import {
   TrendingDown,
   Minus,
   Search,
-  Filter
+  Filter,
+  Ticket,
+  AlertCircle
 } from "lucide-react";
-import axios from 'axios';
+import axios from "axios";
+import { useSocket } from "../contexts/SocketContext";
+
+const sampleQueueData = [
+  { id: 1, queueNumber: "Q12345", name: "John Doe", phone: "555-***-0123", location: "Downtown Medical Center", position: 3, estimatedWait: "15-20 min", status: "waiting", joinTime: new Date(Date.now() - 900000), trend: "down" },
+  { id: 2, queueNumber: "Q12346", name: "Jane Smith", phone: "555-***-0124", location: "City Hall Services", position: 8, estimatedWait: "35-45 min", status: "waiting", joinTime: new Date(Date.now() - 1800000), trend: "up" },
+  { id: 3, queueNumber: "Q12347", name: "Mike Johnson", phone: "555-***-0125", location: "Tech Support Center", position: 1, estimatedWait: "5-10 min", status: "next", joinTime: new Date(Date.now() - 2700000), trend: "down" },
+  { id: 4, queueNumber: "Q12348", name: "Sarah Wilson", phone: "555-***-0126", location: "Bank Branch - Main St", position: 12, estimatedWait: "50-60 min", status: "waiting", joinTime: new Date(Date.now() - 600000), trend: "stable" }
+];
 
 const QueueStatus = () => {
+  const [activeTab, setActiveTab] = useState("all"); // "all" or "lookup"
   const [queueData, setQueueData] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [filterStatus, setFilterStatus] = useState("all");
   const [lastUpdated, setLastUpdated] = useState(new Date());
 
-  // Sample queue data (fallback when backend is unavailable)
-  const sampleQueueData = [
-    {
-      id: 1,
-      queueNumber: "Q12345",
-      name: "John Doe",
-      phone: "555-0123",
-      location: "Downtown Medical Center",
-      position: 3,
-      estimatedWait: "15-20 min",
-      status: "waiting",
-      joinTime: new Date(Date.now() - 900000), // 15 minutes ago
-      trend: "down"
-    },
-    {
-      id: 2,
-      queueNumber: "Q12346",
-      name: "Jane Smith",
-      phone: "555-0124",
-      location: "City Hall Services",
-      position: 8,
-      estimatedWait: "35-45 min",
-      status: "waiting",
-      joinTime: new Date(Date.now() - 1800000), // 30 minutes ago
-      trend: "up"
-    },
-    {
-      id: 3,
-      queueNumber: "Q12347",
-      name: "Mike Johnson",
-      phone: "555-0125",
-      location: "Tech Support Center",
-      position: 1,
-      estimatedWait: "5-10 min",
-      status: "next",
-      joinTime: new Date(Date.now() - 2700000), // 45 minutes ago
-      trend: "down"
-    },
-    {
-      id: 4,
-      queueNumber: "Q12348",
-      name: "Sarah Wilson",
-      phone: "555-0126",
-      location: "Bank Branch - Main St",
-      position: 12,
-      estimatedWait: "50-60 min",
-      status: "waiting",
-      joinTime: new Date(Date.now() - 600000), // 10 minutes ago
-      trend: "stable"
-    }
-  ];
+  // Lookup state
+  const [lookupQuery, setLookupQuery] = useState("");
+  const [lookupResults, setLookupResults] = useState(null);
+  const [isSearching, setIsSearching] = useState(false);
+
+  const { queueUpdates } = useSocket();
 
   const fetchQueueData = async () => {
     setIsLoading(true);
     try {
-      const response = await axios.get('http://localhost:5000/api/queue');
-      // Transform backend data to match our format
+      const response = await axios.get("http://localhost:5000/api/queue");
       const transformedData = response.data.map((item, index) => ({
         id: item._id || index,
         queueNumber: item.queueNumber,
         name: item.name,
-        phone: item.phone,
-        location: "General Queue", // Backend doesn't have location yet
-        position: index + 1,
-        estimatedWait: `${(index + 1) * 5}-${(index + 1) * 5 + 10} min`,
-        status: index === 0 ? "next" : "waiting",
-        joinTime: new Date(item.time),
+        phone: item.phone ? `${item.phone.slice(0, 3)}-***-${item.phone.slice(-4)}` : "555-***-0000",
+        location: item.locationName || "General Queue",
+        position: item.position || index + 1,
+        estimatedWait: item.estimatedWait || `${(index + 1) * 5} min`,
+        status: item.status || (index === 0 ? "next" : "waiting"),
+        joinTime: new Date(item.time || Date.now()),
         trend: Math.random() > 0.5 ? "down" : "up"
       }));
       setQueueData(transformedData);
@@ -103,19 +68,40 @@ const QueueStatus = () => {
 
   useEffect(() => {
     fetchQueueData();
-    // Auto-refresh every 30 seconds
     const interval = setInterval(fetchQueueData, 30000);
     return () => clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    fetchQueueData();
+  }, [queueUpdates]);
+
+  const handleLookup = async (e) => {
+    e.preventDefault();
+    if (!lookupQuery) return;
+    setIsSearching(true);
+    try {
+      const res = await axios.get(`http://localhost:5000/api/lookup?query=${encodeURIComponent(lookupQuery)}`);
+      setLookupResults(res.data);
+    } catch (err) {
+      // Fallback local lookup
+      const matches = queueData.filter(q => 
+        q.queueNumber.toLowerCase().includes(lookupQuery.toLowerCase()) ||
+        q.phone.includes(lookupQuery) ||
+        q.name.toLowerCase().includes(lookupQuery.toLowerCase())
+      );
+      setLookupResults(matches);
+    } finally {
+      setIsSearching(false);
+    }
+  };
 
   const filteredData = queueData.filter(item => {
     const matchesSearch = 
       item.queueNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
       item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       item.location.toLowerCase().includes(searchTerm.toLowerCase());
-    
     const matchesFilter = filterStatus === "all" || item.status === filterStatus;
-    
     return matchesSearch && matchesFilter;
   });
 
@@ -145,308 +131,378 @@ const QueueStatus = () => {
     }
   };
 
-  const formatTime = (date) => {
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  };
+  const formatTime = (date) => date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
   const getWaitTime = (joinTime) => {
     const now = new Date();
-    const diff = Math.floor((now - joinTime) / 60000); // minutes
-    return `${diff} min ago`;
+    const diff = Math.floor((now - joinTime) / 60000);
+    return `${Math.max(0, diff)} min ago`;
   };
 
   return (
     <div className="queue-status-container">
       <div className="status-content">
-        <motion.div
-          initial={{ opacity: 0, y: 30 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6 }}
-          className="status-header"
-        >
-          <div className="header-content">
-            <h1>Queue Status</h1>
-            <p>Real-time queue information and wait times</p>
-          </div>
-          
-          <div className="header-actions">
-            <div className="last-updated">
-              Last updated: {formatTime(lastUpdated)}
-            </div>
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              className="refresh-button"
-              onClick={fetchQueueData}
-              disabled={isLoading}
-            >
-              <RefreshCw size={18} className={isLoading ? "spinning" : ""} />
-              Refresh
-            </motion.button>
-          </div>
-        </motion.div>
-
+        {/* Top Header */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.2 }}
-          className="controls-panel"
+          className="status-header"
         >
-          <div className="search-container">
-            <Search className="search-icon" size={20} />
-            <input
-              type="text"
-              placeholder="Search by queue number, name, or location..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="search-input"
-            />
+          <div className="header-content">
+            <h1>Live Queue & Tracker</h1>
+            <p>Monitor real-time wait times across facilities or look up your ticket</p>
           </div>
 
-          <div className="filter-container">
-            <Filter size={16} />
-            <select
-              value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value)}
-              className="filter-select"
+          <div className="tab-buttons">
+            <button
+              className={`tab-btn ${activeTab === "all" ? "active" : ""}`}
+              onClick={() => setActiveTab("all")}
             >
-              <option value="all">All Status</option>
-              <option value="next">Up Next</option>
-              <option value="waiting">Waiting</option>
-              <option value="called">Called</option>
-            </select>
+              <Users size={18} /> All Active Queues
+            </button>
+            <button
+              className={`tab-btn ${activeTab === "lookup" ? "active" : ""}`}
+              onClick={() => setActiveTab("lookup")}
+            >
+              <Ticket size={18} /> Find My Ticket
+            </button>
           </div>
         </motion.div>
 
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.6, delay: 0.4 }}
-          className="queue-grid"
-        >
-          <AnimatePresence>
-            {isLoading ? (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="loading-container"
-              >
-                <div className="spinner large" />
-                <p>Loading queue data...</p>
-              </motion.div>
-            ) : filteredData.length === 0 ? (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="empty-state"
-              >
-                <Users size={48} />
-                <h3>No queue entries found</h3>
-                <p>Try adjusting your search or filter criteria</p>
-              </motion.div>
-            ) : (
-              filteredData.map((item, index) => (
-                <motion.div
-                  key={item.id}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -20 }}
-                  transition={{ delay: index * 0.1 }}
-                  className={`queue-card ${item.status}`}
-                  whileHover={{ y: -4, boxShadow: "0 12px 24px rgba(0, 0, 0, 0.15)" }}
-                >
-                  <div className="card-header">
-                    <div className="queue-number-section">
-                      <div className="queue-number">{item.queueNumber}</div>
-                      <div className="position-badge">
-                        #{item.position}
-                        {getTrendIcon(item.trend)}
-                      </div>
-                    </div>
-                    <div 
-                      className="status-badge"
-                      style={{ backgroundColor: getStatusColor(item.status) }}
-                    >
-                      {getStatusLabel(item.status)}
-                    </div>
+        {activeTab === "lookup" ? (
+          <motion.div
+            initial={{ opacity: 0, y: 15 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="lookup-section"
+          >
+            <div className="lookup-card">
+              <h2>Look Up Your Turn</h2>
+              <p>Enter your phone number or Queue Number (e.g., Q12345) to see your live position.</p>
+
+              <form onSubmit={handleLookup} className="lookup-form">
+                <div className="input-wrapper">
+                  <Search size={20} className="icon" />
+                  <input
+                    type="text"
+                    placeholder="Enter Queue # (Q12345) or Phone Number..."
+                    value={lookupQuery}
+                    onChange={(e) => setLookupQuery(e.target.value)}
+                  />
+                </div>
+                <button type="submit" className="search-btn" disabled={isSearching}>
+                  {isSearching ? "Searching..." : "Track Live Status"}
+                </button>
+              </form>
+            </div>
+
+            {lookupResults && (
+              <div className="lookup-results">
+                {lookupResults.length === 0 ? (
+                  <div className="no-match">
+                    <AlertCircle size={40} color="#f59e0b" />
+                    <h3>No active ticket found</h3>
+                    <p>Double-check your Queue Number or check in at one of our locations.</p>
                   </div>
+                ) : (
+                  lookupResults.map((t, idx) => (
+                    <motion.div
+                      key={idx}
+                      initial={{ scale: 0.95, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      className="tracker-gauge-card"
+                    >
+                      <div className="gauge-header">
+                        <span className="fac-name">{t.locationName || t.location || "Facility"}</span>
+                        <span className={`status-pill ${t.status}`}>{getStatusLabel(t.status)}</span>
+                      </div>
 
-                  <div className="card-content">
-                    <div className="customer-info">
-                      <div className="info-item">
-                        <User size={16} />
-                        <span>{item.name}</span>
-                      </div>
-                      <div className="info-item">
-                        <Phone size={16} />
-                        <span>{item.phone}</span>
-                      </div>
-                      <div className="info-item">
-                        <MapPin size={16} />
-                        <span>{item.location}</span>
-                      </div>
-                    </div>
+                      <div className="gauge-body">
+                        <div className="circle-gauge">
+                          <span className="g-pos">#{t.position || 1}</span>
+                          <span className="g-lbl">IN LINE</span>
+                        </div>
 
-                    <div className="timing-info">
-                      <div className="time-item">
-                        <Clock size={16} />
-                        <div className="time-details">
-                          <span className="wait-time">{item.estimatedWait}</span>
-                          <span className="join-time">Joined {getWaitTime(item.joinTime)}</span>
+                        <div className="gauge-info">
+                          <div className="info-row">
+                            <span>TICKET NUMBER:</span>
+                            <strong>{t.queueNumber}</strong>
+                          </div>
+                          <div className="info-row">
+                            <span>ESTIMATED WAIT:</span>
+                            <strong className="hl">{t.estimatedWait}</strong>
+                          </div>
+                          <div className="info-row">
+                            <span>SERVICE TYPE:</span>
+                            <strong>{t.serviceType || "General Consultation"}</strong>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </div>
 
-                  {item.status === "next" && (
-                    <motion.div
-                      initial={{ opacity: 0, scale: 0.9 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      className="next-indicator"
-                    >
-                      <div className="pulse-ring" />
-                      <span>Ready to be served!</span>
+                      <div className="live-pulse-bar">
+                        <div className="pulse-indicator" />
+                        <span>Real-time position tracker is active</span>
+                      </div>
                     </motion.div>
-                  )}
-                </motion.div>
-              ))
+                  ))
+                )}
+              </div>
             )}
-          </AnimatePresence>
-        </motion.div>
-
-        {filteredData.length > 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.6 }}
-            className="summary-stats"
-          >
-            <div className="stat-card">
-              <Users size={24} />
-              <div className="stat-content">
-                <div className="stat-number">{filteredData.length}</div>
-                <div className="stat-label">Total in Queue</div>
-              </div>
-            </div>
-            <div className="stat-card">
-              <Clock size={24} />
-              <div className="stat-content">
-                <div className="stat-number">
-                  {Math.round(filteredData.reduce((acc, item) => 
-                    acc + parseInt(item.estimatedWait.split('-')[0]), 0) / filteredData.length)}m
-                </div>
-                <div className="stat-label">Avg Wait Time</div>
-              </div>
-            </div>
-            <div className="stat-card">
-              <TrendingUp size={24} />
-              <div className="stat-content">
-                <div className="stat-number">
-                  {filteredData.filter(item => item.status === "next").length}
-                </div>
-                <div className="stat-label">Ready to Serve</div>
-              </div>
-            </div>
           </motion.div>
+        ) : (
+          <>
+            {/* Controls Panel */}
+            <motion.div
+              initial={{ opacity: 0, y: 15 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.1 }}
+              className="controls-panel"
+            >
+              <div className="search-container">
+                <Search className="search-icon" size={20} />
+                <input
+                  type="text"
+                  placeholder="Filter by queue #, name, or facility..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="search-input"
+                />
+              </div>
+
+              <div className="filter-container">
+                <Filter size={16} />
+                <select
+                  value={filterStatus}
+                  onChange={(e) => setFilterStatus(e.target.value)}
+                  className="filter-select"
+                >
+                  <option value="all">All Status</option>
+                  <option value="next">Up Next</option>
+                  <option value="waiting">Waiting</option>
+                  <option value="called">Called</option>
+                </select>
+              </div>
+
+              <button
+                onClick={fetchQueueData}
+                disabled={isLoading}
+                className="refresh-button"
+              >
+                <RefreshCw size={16} className={isLoading ? "spinning" : ""} />
+                Refresh ({formatTime(lastUpdated)})
+              </button>
+            </motion.div>
+
+            {/* Queue Cards Grid */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ delay: 0.2 }}
+              className="queue-grid"
+            >
+              <AnimatePresence>
+                {isLoading ? (
+                  <div className="loading-container">
+                    <div className="spinner large" />
+                    <p>Loading real-time queue data...</p>
+                  </div>
+                ) : filteredData.length === 0 ? (
+                  <div className="empty-state">
+                    <Users size={48} />
+                    <h3>No queue entries found</h3>
+                    <p>Try adjusting your search or filter criteria</p>
+                  </div>
+                ) : (
+                  filteredData.map((item, index) => (
+                    <motion.div
+                      key={item.id}
+                      initial={{ opacity: 0, y: 20 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -20 }}
+                      transition={{ delay: index * 0.05 }}
+                      className={`queue-card ${item.status}`}
+                    >
+                      <div className="card-header">
+                        <div className="queue-number-section">
+                          <div className="queue-number">{item.queueNumber}</div>
+                          <div className="position-badge">
+                            #{item.position}
+                            {getTrendIcon(item.trend)}
+                          </div>
+                        </div>
+                        <div 
+                          className="status-badge"
+                          style={{ backgroundColor: getStatusColor(item.status) }}
+                        >
+                          {getStatusLabel(item.status)}
+                        </div>
+                      </div>
+
+                      <div className="card-content">
+                        <div className="customer-info">
+                          <div className="info-item">
+                            <User size={16} />
+                            <span>{item.name}</span>
+                          </div>
+                          <div className="info-item">
+                            <Phone size={16} />
+                            <span>{item.phone}</span>
+                          </div>
+                          <div className="info-item">
+                            <MapPin size={16} />
+                            <span>{item.location}</span>
+                          </div>
+                        </div>
+
+                        <div className="timing-info">
+                          <div className="time-item">
+                            <Clock size={16} />
+                            <div className="time-details">
+                              <span className="wait-time">{item.estimatedWait}</span>
+                              <span className="join-time">Joined {getWaitTime(item.joinTime)}</span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {item.status === "next" && (
+                        <div className="next-indicator">
+                          <div className="pulse-ring" />
+                          <span>Up Next!</span>
+                        </div>
+                      )}
+                    </motion.div>
+                  ))
+                )}
+              </AnimatePresence>
+            </motion.div>
+
+            {filteredData.length > 0 && (
+              <div className="summary-stats">
+                <div className="stat-card">
+                  <Users size={24} />
+                  <div className="stat-content">
+                    <div className="stat-number">{filteredData.length}</div>
+                    <div className="stat-label">Total in Line</div>
+                  </div>
+                </div>
+                <div className="stat-card">
+                  <Clock size={24} />
+                  <div className="stat-content">
+                    <div className="stat-number">~18m</div>
+                    <div className="stat-label">Avg Processing Wait</div>
+                  </div>
+                </div>
+                <div className="stat-card">
+                  <TrendingUp size={24} />
+                  <div className="stat-content">
+                    <div className="stat-number">
+                      {filteredData.filter(i => i.status === "next").length}
+                    </div>
+                    <div className="stat-label">Ready to Serve</div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
         )}
       </div>
 
       <style jsx>{`
         .queue-status-container {
-          min-height: calc(100vh - 80px);
-          background: linear-gradient(135deg, #8b5a3c 0%, #059669 50%, #0ea5e9 100%);
-          padding: 40px 20px;
-        }
-
-        .status-content {
-          max-width: 1200px;
+          padding: 100px 24px 40px;
+          min-height: 100vh;
+          max-width: 1300px;
           margin: 0 auto;
         }
 
         .status-header {
-          background: rgba(255, 255, 255, 0.95);
+          background: var(--glass-bg);
           backdrop-filter: blur(20px);
-          border-radius: 20px;
-          padding: 32px;
+          border-radius: 24px;
+          padding: 28px 32px;
           margin-bottom: 24px;
           display: flex;
           justify-content: space-between;
           align-items: center;
-          box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+          border: 1px solid var(--glass-border);
+          box-shadow: 0 10px 30px rgba(0,0,0,0.06);
+          flex-wrap: wrap;
+          gap: 20px;
         }
 
         .header-content h1 {
-          font-size: 32px;
-          font-weight: 700;
-          color: #1f2937;
-          margin: 0 0 8px 0;
+          font-size: 28px;
+          font-weight: 800;
+          margin: 0 0 6px 0;
         }
 
         .header-content p {
-          color: #64748b;
-          font-size: 16px;
+          color: var(--gray-600);
           margin: 0;
+          font-size: 15px;
         }
 
-        .header-actions {
+        .tab-buttons {
           display: flex;
-          align-items: center;
-          gap: 16px;
+          gap: 12px;
         }
 
-        .last-updated {
-          color: #64748b;
-          font-size: 14px;
-        }
-
-        .refresh-button {
-          background: linear-gradient(135deg, #0ea5e9 0%, #1e40af 100%);
-          border: none;
-          border-radius: 12px;
-          padding: 12px 20px;
-          color: white;
-          font-weight: 600;
-          cursor: pointer;
-          transition: all 0.3s ease;
+        .tab-btn {
           display: flex;
           align-items: center;
           gap: 8px;
-        }
-
-        .refresh-button:hover:not(:disabled) {
-          transform: translateY(-2px);
-          box-shadow: 0 8px 20px rgba(59, 130, 246, 0.4);
-        }
-
-        .refresh-button:disabled {
-          opacity: 0.7;
-          cursor: not-allowed;
-        }
-
-        .spinning {
-          animation: spin 1s linear infinite;
-        }
-
-        .controls-panel {
-          background: rgba(255, 255, 255, 0.95);
-          backdrop-filter: blur(20px);
+          padding: 12px 20px;
           border-radius: 16px;
-          padding: 24px;
-          margin-bottom: 24px;
-          display: flex;
-          gap: 20px;
-          align-items: center;
-          box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+          border: 1px solid var(--gray-300);
+          background: var(--white);
+          font-weight: 600;
+          font-size: 14px;
+          cursor: pointer;
+          transition: all 0.2s;
         }
 
-        .search-container {
+        .tab-btn.active {
+          background: var(--primary);
+          color: white;
+          border-color: var(--primary);
+          box-shadow: 0 6px 18px rgba(99, 102, 241, 0.35);
+        }
+
+        .lookup-section {
+          display: flex;
+          flex-direction: column;
+          gap: 24px;
+          align-items: center;
+        }
+
+        .lookup-card {
+          background: var(--glass-bg);
+          backdrop-filter: blur(20px);
+          border-radius: 24px;
+          padding: 36px;
+          border: 1px solid var(--glass-border);
+          width: 100%;
+          max-width: 600px;
+          text-align: center;
+          box-shadow: 0 16px 40px rgba(0,0,0,0.08);
+        }
+
+        .lookup-card h2 { margin: 0 0 8px; font-size: 24px; }
+        .lookup-card p { color: var(--gray-600); margin: 0 0 24px; font-size: 14.5px; }
+
+        .lookup-form {
+          display: flex;
+          gap: 12px;
+          flex-wrap: wrap;
+        }
+
+        .input-wrapper {
           flex: 1;
+          min-width: 240px;
           position: relative;
         }
 
-        .search-icon {
+        .input-wrapper .icon {
           position: absolute;
           left: 16px;
           top: 50%;
@@ -454,277 +510,227 @@ const QueueStatus = () => {
           color: #64748b;
         }
 
-        .search-input {
+        .input-wrapper input {
           width: 100%;
-          padding: 12px 16px 12px 48px;
-          border: 2px solid #e2e8f0;
-          border-radius: 12px;
-          font-size: 14px;
-          transition: all 0.3s ease;
-          background: rgba(255, 255, 255, 0.9);
-        }
-
-        .search-input:focus {
+          padding: 14px 16px 14px 46px;
+          border-radius: 16px;
+          border: 1.5px solid var(--gray-300);
+          font-size: 15px;
           outline: none;
-          border-color: #3b82f6;
-          box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
         }
 
-        .filter-container {
+        .search-btn {
+          background: var(--primary);
+          color: white;
+          border: none;
+          padding: 14px 24px;
+          border-radius: 16px;
+          font-weight: 700;
+          cursor: pointer;
+        }
+
+        .lookup-results {
+          width: 100%;
+          max-width: 600px;
+        }
+
+        .no-match {
+          background: var(--white);
+          padding: 40px;
+          border-radius: 24px;
+          text-align: center;
+          border: 1px solid var(--gray-200);
           display: flex;
+          flex-direction: column;
           align-items: center;
           gap: 12px;
         }
 
-        .filter-select {
-          padding: 12px 16px;
-          border: 2px solid #e2e8f0;
-          border-radius: 12px;
-          font-size: 14px;
-          background: rgba(255, 255, 255, 0.9);
-          min-width: 150px;
+        .tracker-gauge-card {
+          background: var(--white);
+          border-radius: 26px;
+          padding: 28px;
+          box-shadow: 0 18px 48px rgba(0,0,0,0.12);
+          border: 1px solid var(--gray-200);
+          margin-bottom: 16px;
         }
 
-        .queue-grid {
-          display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
-          gap: 24px;
-          margin-bottom: 32px;
+        .gauge-header {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          border-bottom: 1px solid var(--gray-100);
+          padding-bottom: 16px;
+          margin-bottom: 24px;
         }
 
-        .loading-container,
-        .empty-state {
-          grid-column: 1 / -1;
+        .fac-name { font-size: 18px; font-weight: 700; }
+        .status-pill { font-size: 11px; font-weight: 800; padding: 4px 12px; border-radius: 20px; }
+        .status-pill.waiting { background: #fef3c7; color: #d97706; }
+        .status-pill.next { background: #d1fae5; color: #059669; }
+
+        .gauge-body {
+          display: flex;
+          align-items: center;
+          gap: 32px;
+          flex-wrap: wrap;
+        }
+
+        .circle-gauge {
+          width: 130px;
+          height: 130px;
+          border-radius: 50%;
+          border: 8px solid var(--primary);
+          background: rgba(99, 102, 241, 0.05);
           display: flex;
           flex-direction: column;
           align-items: center;
           justify-content: center;
-          padding: 60px 20px;
-          color: #64748b;
         }
 
-        .loading-container p,
-        .empty-state p {
-          margin-top: 16px;
-          font-size: 16px;
+        .g-pos { font-size: 34px; font-weight: 900; color: var(--primary); }
+        .g-lbl { font-size: 10px; font-weight: 800; color: var(--gray-500); }
+
+        .gauge-info {
+          flex: 1;
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
         }
 
-        .empty-state h3 {
-          margin: 16px 0 8px 0;
-          color: #374151;
+        .info-row {
+          display: flex;
+          justify-content: space-between;
+          font-size: 14px;
+        }
+
+        .info-row span { color: var(--gray-500); }
+        .hl { color: #10b981; font-size: 16px; }
+
+        .live-pulse-bar {
+          margin-top: 24px;
+          padding: 10px 16px;
+          background: #f0fdf4;
+          border-radius: 12px;
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          font-size: 13px;
+          color: #166534;
+          font-weight: 600;
+        }
+
+        .pulse-indicator {
+          width: 10px;
+          height: 10px;
+          border-radius: 50%;
+          background: #22c55e;
+          animation: pulse 1.5s infinite;
+        }
+
+        .controls-panel {
+          background: var(--glass-bg);
+          backdrop-filter: blur(20px);
+          border-radius: 20px;
+          padding: 20px 24px;
+          margin-bottom: 24px;
+          display: flex;
+          gap: 16px;
+          align-items: center;
+          flex-wrap: wrap;
+          border: 1px solid var(--glass-border);
+        }
+
+        .search-container { flex: 1; min-width: 240px; position: relative; }
+        .search-icon { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: #64748b; }
+        .search-input { width: 100%; padding: 12px 14px 12px 42px; border-radius: 14px; border: 1px solid var(--gray-300); }
+
+        .filter-container { display: flex; align-items: center; gap: 8px; }
+        .filter-select { padding: 12px; border-radius: 14px; border: 1px solid var(--gray-300); }
+
+        .refresh-button {
+          background: var(--gray-100);
+          border: 1px solid var(--gray-300);
+          padding: 12px 18px;
+          border-radius: 14px;
+          font-weight: 600;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+        }
+
+        .spinning { animation: spin 1s linear infinite; }
+
+        .queue-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+          gap: 20px;
+          margin-bottom: 32px;
         }
 
         .queue-card {
-          background: rgba(255, 255, 255, 0.95);
-          backdrop-filter: blur(20px);
-          border-radius: 20px;
+          background: var(--white);
+          border-radius: 22px;
           padding: 24px;
-          box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
-          border: 1px solid rgba(255, 255, 255, 0.2);
-          transition: all 0.3s ease;
+          border: 1px solid var(--gray-200);
+          box-shadow: 0 8px 24px rgba(0,0,0,0.06);
           position: relative;
           overflow: hidden;
         }
 
         .queue-card.next {
           border: 2px solid #10b981;
-          background: rgba(16, 185, 129, 0.05);
+          background: rgba(16, 185, 129, 0.03);
         }
 
-        .card-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: flex-start;
-          margin-bottom: 20px;
-        }
+        .card-header { display: flex; justify-content: space-between; margin-bottom: 16px; }
+        .queue-number { font-size: 22px; font-weight: 800; color: var(--primary); }
+        .position-badge { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--gray-600); }
 
-        .queue-number-section {
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-        }
+        .status-badge { padding: 4px 12px; border-radius: 16px; color: white; font-size: 11px; font-weight: 700; text-transform: uppercase; }
 
-        .queue-number {
-          font-size: 24px;
-          font-weight: 700;
-          color: #1e40af;
-        }
+        .card-content { display: flex; flex-direction: column; gap: 12px; }
+        .info-item { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--gray-700); }
 
-        .position-badge {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          background: rgba(59, 130, 246, 0.1);
-          color: #3b82f6;
-          padding: 4px 12px;
-          border-radius: 20px;
-          font-size: 12px;
-          font-weight: 600;
-          width: fit-content;
-        }
-
-        .trend-up { color: #ef4444; }
-        .trend-down { color: #10b981; }
-        .trend-stable { color: #64748b; }
-
-        .status-badge {
-          padding: 6px 16px;
-          border-radius: 20px;
-          color: white;
-          font-size: 12px;
-          font-weight: 600;
-          text-transform: uppercase;
-          letter-spacing: 0.5px;
-        }
-
-        .card-content {
-          display: flex;
-          flex-direction: column;
-          gap: 16px;
-        }
-
-        .customer-info {
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-        }
-
-        .info-item {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-          color: #374151;
-          font-size: 14px;
-        }
-
-        .timing-info {
-          border-top: 1px solid #e2e8f0;
-          padding-top: 16px;
-        }
-
-        .time-item {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-        }
-
-        .time-details {
-          display: flex;
-          flex-direction: column;
-          gap: 4px;
-        }
-
-        .wait-time {
-          font-weight: 600;
-          color: #1f2937;
-        }
-
-        .join-time {
-          font-size: 12px;
-          color: #64748b;
-        }
+        .timing-info { border-top: 1px solid var(--gray-100); padding-top: 12px; margin-top: 4px; }
+        .time-item { display: flex; align-items: center; gap: 10px; }
+        .wait-time { font-weight: 700; color: #1e293b; display: block; }
+        .join-time { font-size: 12px; color: var(--gray-400); }
 
         .next-indicator {
           position: absolute;
-          top: -10px;
-          right: -10px;
+          top: 12px;
+          right: 12px;
           background: #10b981;
           color: white;
-          padding: 8px 16px;
-          border-radius: 20px;
-          font-size: 12px;
-          font-weight: 600;
+          padding: 4px 10px;
+          border-radius: 12px;
+          font-size: 11px;
+          font-weight: 700;
           display: flex;
           align-items: center;
-          gap: 8px;
-          box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
-        }
-
-        .pulse-ring {
-          width: 12px;
-          height: 12px;
-          border: 2px solid white;
-          border-radius: 50%;
-          animation: pulse 2s infinite;
+          gap: 6px;
         }
 
         .summary-stats {
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+          grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
           gap: 20px;
         }
 
         .stat-card {
-          background: rgba(255, 255, 255, 0.95);
-          backdrop-filter: blur(20px);
-          border-radius: 16px;
+          background: var(--white);
+          border-radius: 18px;
           padding: 24px;
           display: flex;
           align-items: center;
           gap: 16px;
-          box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+          border: 1px solid var(--gray-200);
         }
 
-        .stat-card svg {
-          color: #3b82f6;
-        }
-
-        .stat-number {
-          font-size: 24px;
-          font-weight: 700;
-          color: #1f2937;
-        }
-
-        .stat-label {
-          font-size: 14px;
-          color: #64748b;
-        }
-
-        @keyframes spin {
-          from { transform: rotate(0deg); }
-          to { transform: rotate(360deg); }
-        }
-
-        @keyframes pulse {
-          0% {
-            transform: scale(0.95);
-            box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.7);
-          }
-          70% {
-            transform: scale(1);
-            box-shadow: 0 0 0 10px rgba(255, 255, 255, 0);
-          }
-          100% {
-            transform: scale(0.95);
-            box-shadow: 0 0 0 0 rgba(255, 255, 255, 0);
-          }
-        }
-
-        @media (max-width: 768px) {
-          .queue-status-container {
-            padding: 20px 16px;
-          }
-
-          .status-header {
-            flex-direction: column;
-            gap: 20px;
-            text-align: center;
-          }
-
-          .controls-panel {
-            flex-direction: column;
-            gap: 16px;
-          }
-
-          .queue-grid {
-            grid-template-columns: 1fr;
-            gap: 16px;
-          }
-
-          .summary-stats {
-            grid-template-columns: 1fr;
-          }
-        }
+        .stat-number { font-size: 24px; font-weight: 800; }
+        .stat-label { font-size: 13px; color: var(--gray-500); }
       `}</style>
     </div>
   );
